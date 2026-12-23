@@ -1,0 +1,35 @@
+name: tomatolive
+services:
+  tomatolive-db:
+    image: postgres:17-alpine
+    environment: &database
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - tomatolive-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  tomatolive-api:
+    build: .
+    environment:
+      <<: *database
+      POSTGRES_HOST: tomatolive-db
+      POSTGRES_PORT: "5432"
+    depends_on:
+      tomatolive-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ready', timeout=6)"]
+      interval: 15s
+      timeout: 8s
+      retries: 4
+volumes:
+  tomatolive-data:

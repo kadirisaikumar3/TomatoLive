@@ -1,0 +1,4 @@
+TomatoLive uses the same database settings for Alembic and FastAPI.
+Run Alembic from the repository root. See README.md for PowerShell commands.
+Import new model modules in migrations/env.py before generating revisions.
+Review generated scripts in versions/ before applying them.
