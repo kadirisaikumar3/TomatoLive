@@ -18,3 +18,34 @@ No competition brief was supplied. No Gemini integration, paid API call, Railway
 ## Phase 1 pre-commit review
 
 Codex reused the existing virtual environment, reran pytest and reviewed the proposed Git files. Codex removed a machine-specific path from the PowerShell setup, extended secret exclusions and narrowed the Docker migration file selection. The initial build results above precede these ignore rule changes.
+
+After the image check identified two unnecessary migration files, Codex corrected .dockerignore and verified all 17 expected application files in the rebuilt image. The developer authorized the Phase 1 commit and subsequent GitHub push. The checkpoint is 5451faee3d386bdee25cc263718c8e5c2deb3b2f.
+
+## December 24, 2026 - Phase 2A and 2B
+
+The developer supplied the official brief, approved a scoped plan and clarified capacity, recovery and evaluation safeguards. Codex mapped requirements to the existing foundation, checked PyJWT documentation, wrote the model definitions and generated a standalone Alembic revision offline. Codex implemented the evaluation route, JWT and authorization dependencies, operator provisioning, validation and sanitized API errors. Codex added unit and PostgreSQL integration tests, updated the readiness regression expectation for the new error envelope and revised the documentation.
+
+The slot design uses deferred reciprocal foreign keys so that pending offers and active assignments must each reference their slot in both directions at commit. Capacity slots and per-request evaluation limits are design choices. Dispatch and payment behavior remain out of scope.
+
+Static checks included Python parsing, offline upgrade and downgrade SQL rendering, migration dependency order, PowerShell example parsing, Compose configuration validation and a local password scan. Offline SQL rendering does not exercise a PostgreSQL server. No Gemini calls or deployment were made.
+Offline pytest ran six tests for migration ordering, TTL bounds, secret separation, redaction and evaluation defaults. All six passed in 2.01 seconds. Pytest warned that the sandbox prevented a cache write.
+
+After approval, Codex verified the official PyPI release and installed only PyJWT 2.15.1 in the project virtual environment. The first download was blocked by the sandbox. The approved retry succeeded and pip check found no broken requirements.
+
+Codex moved the schema cleanup assertion into the fixture's finally block and added a deliberate database error test. The fixture checks the connected host, port and database before creating a UUID-named schema. The search path contains only that schema. Both normal rollback and the failure case checked that the schema disappeared.
+
+The complete approved pytest run passed 67 tests in 10.42 seconds, including all ten foundation cases, 18 identity tests, six offline checks, 14 evaluation and provisioning tests and 19 database tests. Pytest reported no failures, skips or warnings with warning details disabled. The official example produced 205 verified identities and 200 slots in the test transaction. Alembic upgrade, downgrade, re-upgrade and metadata comparison ran on real PostgreSQL. No persistent schema migration or Docker service change was made.
+
+## Phase 2B infrastructure and pre-commit review
+
+Following separate approvals, Codex verified the Phase 2B image against 30 runtime files and applied revision `0001_identity_core` to the persistent TomatoLive database. Alembic reported no pending changes. The public schema contained the revision table and 13 empty domain tables.
+
+Docker could not resolve the original Phase 1 image ID for tagging. Codex built `tomatolive-api:phase1-rollback` from an in-memory archive of Phase 1 commit `5451faee3d386bdee25cc263718c8e5c2deb3b2f`. All 19 runtime files matched the archive. Compared with the intended 17-file manifest, it included the committed migration README and empty .gitkeep. Seven required files differed from their Git blobs solely by LF-to-CRLF conversion. The developer accepted this source-equivalent rebuild. It has a different image ID and does not reproduce the original image byte for byte.
+
+The recovered image imported and started version 0.1.0 in a read-only, network-disabled container using synthetic settings. The original running Phase 1 service verified readiness against the migrated database. The recovered container never connected to that database. Recovery preserved the verified Phase 2B image.
+
+With approval, Codex recreated only the API using the existing Phase 2B image. Both services were healthy. PostgreSQL retained its identity, start time, volume, network and migration revision. Health, readiness, Swagger UI and OpenAPI returned 200. Version 0.2.0 exposed the evaluation operation in OpenAPI while returning 404 at runtime, including for a valid zero-actor request. Error responses carried matching request IDs.
+
+The final pre-commit review recorded 67 passes in 6.07 seconds with zero failures and zero skips. It identified two documentation issues. OpenAPI still described the default FastAPI validation error, and this log ended before the infrastructure work. Codex appended this chronology and added a shared Pydantic error envelope and request ID header to the applicable 404, 422 and 503 response declarations. Four regression cases compare OpenAPI and runtime responses. Runtime handlers were unchanged. The running image predates the OpenAPI correction.
+
+After these corrections, one full run passed 71 tests in 6.13 seconds with zero failures and zero skips. PostgreSQL integration tests used the existing temporary schemas and rollback checks.

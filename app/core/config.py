@@ -1,4 +1,6 @@
-from pydantic import Field, SecretStr, model_validator
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -12,6 +14,16 @@ class Settings(BaseSettings):
     postgres_password: SecretStr = Field(min_length=1)
     postgres_host: str = "127.0.0.1"
     postgres_port: int = Field(default=5433, ge=1, le=65535)
+    enable_eval_endpoints: bool = False
+    jwt_secret_key: SecretStr | None = None
+    jwt_issuer: str = Field(default="tomatolive", min_length=1, max_length=128)
+    jwt_audience: str = Field(default="tomatolive-api", min_length=1, max_length=128)
+    jwt_access_ttl_seconds: int = Field(default=86400, ge=60, le=86400)
+
+    @field_validator("jwt_secret_key", mode="before")
+    @classmethod
+    def empty_key(cls, value):
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def validate_local_target(self):
@@ -21,6 +33,13 @@ class Settings(BaseSettings):
             raise ValueError("Expected TomatoLive local or Compose address")
         if self.postgres_password.get_secret_value() == "replace_with_random_secret":
             raise ValueError("Replace the example password")
+        if self.enable_eval_endpoints and not self.jwt_secret_key:
+            raise ValueError("Evaluation requires a JWT signing key")
+        if self.jwt_secret_key:
+            key = self.jwt_secret_key.get_secret_value()
+            if (len(key.strip().encode()) < 32 or key.startswith("replace_")
+                    or key == self.postgres_password.get_secret_value()):
+                raise ValueError("Use a separate random JWT key of at least 32 bytes")
         return self
 
     @property
@@ -33,3 +52,8 @@ class Settings(BaseSettings):
             port=self.postgres_port,
             database=self.postgres_db,
         )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

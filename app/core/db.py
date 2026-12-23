@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.core.config import Settings
+from app.core.config import get_settings
 
 
 class Base(DeclarativeBase):
@@ -11,12 +11,12 @@ class Base(DeclarativeBase):
 
 
 engine = create_engine(
-    Settings().database_url,
+    get_settings().database_url,
     pool_pre_ping=True,
     pool_size=3,
     max_overflow=1,
     pool_timeout=3,
-    connect_args={"connect_timeout": 3},
+    connect_args={"connect_timeout": 3, "options": "-c timezone=UTC"},
     hide_parameters=True,
 )
 SessionFactory = sessionmaker(engine)

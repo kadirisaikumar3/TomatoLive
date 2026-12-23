@@ -21,6 +21,11 @@ services:
       <<: *database
       POSTGRES_HOST: tomatolive-db
       POSTGRES_PORT: "5432"
+      ENABLE_EVAL_ENDPOINTS: ${ENABLE_EVAL_ENDPOINTS:-false}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      JWT_ISSUER: ${JWT_ISSUER:-tomatolive}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-tomatolive-api}
+      JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-86400}
     depends_on:
       tomatolive-db:
         condition: service_healthy

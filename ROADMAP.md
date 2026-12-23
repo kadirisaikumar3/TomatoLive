@@ -1,13 +1,14 @@
-# December 23-27, 2026 (IST)
+# TomatoLive delivery plan (IST)
 
-Only Phase 1 has been authorized. The official Round 2 contract is pending verification. The sequencing below is provisional. Move any confirmed mandatory feature ahead of optional work, including AI if required.
+The conservative submission target is December 26, 2026 at 11:59 PM IST. This is a planning target pending final portal confirmation.
 
-| Date | Focus and exit check |
+| Date | Scope and exit check |
 | --- | --- |
-| Dec 23 | Review foundation, reproduce local setup and approve Phase 1. Obtain the official brief and map each required behavior to an acceptance test. |
-| Dec 24 | After approval, implement the highest-priority end-to-end path, likely identity and orders. Verify migrations from an empty database and test authorization failures. |
-| Dec 25 | Complete required delivery workflows, potentially riders, dispatch and tracking. Exercise concurrent requests, invalid operations and retries. |
-| Dec 26 | Close remaining mandatory gaps, including payments or support if required. Run the acceptance suite. With authorization, stage Railway and verify persistence, secrets and restart behavior. |
-| Dec 27 | Freeze required functionality, test the public URL from outside the deployment, review documentation and AI log, then submit ahead of 11:59 PM IST. Only attempt bonuses if required tests pass and submission time is protected. |
+| Dec 23 | Phase 1 published. Preserve the original foundation commit and local database volume. |
+| Dec 24 | Phase 2B covers identity, evaluation actors, core schema, environment configuration and isolated migration tests. Review before committing. |
+| Dec 24-25 | After approval, add orders, customer idempotency, payment verification and location writes. Prepare private deployment settings and migration checks progressively. |
+| Dec 25 | Implement durable asynchronous dispatch, capacity reservations, late acceptance handling and PostgreSQL race tests. Follow with authenticated tracking, ETA and grounded AI support. |
+| Dec 26 | Exercise 200-order simulation and 300 orders in two minutes with 100 riders. Check queued overflow, zero duplicate assignments and capacity limits. With approval, deploy, test externally and submit early. |
+| Dec 27 | Contingency only if the official portal confirms an extension. |
 
-After authorized deployment, maintain accessibility through January 31, 2027. Verify hosting capacity and billing coverage, monitor external availability and keep a tested recovery procedure. No monitoring or deployment has been configured.
+Prioritize mandatory scoring categories. Only consider rate limiting, surge-aware assignment or batching after core acceptance. Keep the live application accessible through January 31, 2027 once deployed. Check funding, backups, monitoring and recovery. No hosting changes have been made.

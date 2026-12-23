@@ -55,7 +55,11 @@ async def test_unavailable(client):
     session.execute.side_effect = OperationalError(None, None, Exception("private"))
     response = await http.get("/ready")
     assert response.status_code == 503
-    assert response.json() == {"detail": "Database unavailable"}
+    assert response.json() == {"error": {
+        "code": "DATABASE_UNAVAILABLE", "message": "Database unavailable",
+        "details": {}, "request_id": response.headers["X-Request-ID"],
+    }}
+    assert "private" not in response.text
     assert (await http.get("/health")).status_code == 200
 
 

@@ -1,8 +1,8 @@
 # TomatoLive
 
-India AI Open Round 2 backend foundation. Phase 1 implements FastAPI service discovery, liveness, PostgreSQL readiness, OpenAPI, session management, Alembic wiring and local Docker infrastructure. The endpoint names are local design choices. Competition requirements are pending verification.
+India AI Open Round 2 backend. Phase 2B adds JWT identity and authorization dependencies, evaluation actor provisioning and the initial PostgreSQL schema to the Phase 1 FastAPI foundation.
 
-Authentication, orders, riders, dispatch, tracking, payments and support are empty packages. There are no domain migrations, AI calls or Railway deployment. The proposed later model is `gemini-3.1-flash-lite`. No API key is needed.
+Order, payment, dispatch and location tables are schema only. Workflows, tracking, support, Redis, the worker and deployment are pending. No AI key is needed.
 
 ## Windows PowerShell
 
@@ -42,7 +42,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python -m pytest -q
 ```
 
-Tests use a mock session and synthetic settings. For a real database check, use the running stack and run `.\.venv\Scripts\alembic check`. To develop on the host with the full stack stopped, validate Compose and ports as above, then run:
+Run the full suite with the dedicated local PostgreSQL service running. Integration tests require the repository's ignored .env pointing at database `tomatolive` on 127.0.0.1 port 5433. They use a random schema in an outer transaction and roll it back. The migration round trip runs only there. To run without PostgreSQL select `tests/test_foundation.py tests/test_identity.py` explicitly. After applying migrations to the local service, check for schema drift with `.\.venv\Scripts\alembic check`. To develop on the host with the full stack stopped, validate Compose and ports as above, then run the following commands.
 
 ```powershell
 docker compose -p tomatolive up -d --wait tomatolive-db
@@ -50,7 +50,7 @@ docker compose -p tomatolive up -d --wait tomatolive-db
 .\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Register future models in migrations/env.py, generate revisions with `alembic revision --autogenerate -m "describe change"`, review them and apply via `alembic upgrade head`. Run migrations explicitly once per release.
+Register future models in app/models.py, generate revisions with `.\.venv\Scripts\alembic revision --autogenerate -m "describe change"`, review them and apply via `.\.venv\Scripts\alembic upgrade head`. Run migrations explicitly once per release. The initial downgrade drops domain tables. Never exercise it on persistent data.
 
 ## Local API
 
@@ -62,6 +62,23 @@ Register future models in migrations/env.py, generate revisions with `alembic re
 | /docs | [Swagger UI](http://127.0.0.1:8000/docs) |
 | /redoc | [ReDoc](http://127.0.0.1:8000/redoc) |
 | /openapi.json | [OpenAPI schema](http://127.0.0.1:8000/openapi.json) |
+
+## Evaluation actors and authentication
+
+`POST /api/eval/actors` returns 404 by default. After migrating, use the following PowerShell session settings for a temporary local evaluation run before starting the API. They generate a signing key without displaying it. For a persistent deployment supply a stable independent key through private environment settings. Replacing the key invalidates earlier tokens.
+
+```powershell
+$env:JWT_SECRET_KEY = .\.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"
+$env:ENABLE_EVAL_ENDPOINTS = "true"
+```
+
+Restart the host API or recreate only the API with the new environment. Use Swagger UI to submit a JSON body with integer counts `riders`, `restaurants`, `customers`, an object `near` with numeric `lat` and `lng`, and integer `rider_capacity`. The response has those three actor arrays. Each actor has an ID and bearer token. Riders also have capacity. Do not log or share responses. No additional header is required for this evaluation hook.
+
+Local choices include counts of 0-500 per group, capacity of 1-10, coordinates within 0.002 degrees per axis, and an initial location timestamp for each rider. Enable only with synthetic data in a controlled evaluation environment. A per-request limit does not prevent repeated calls.
+
+JWTs use HS256, a separate random signing key of at least 32 bytes, `JWT_ISSUER`, `JWT_AUDIENCE` and `JWT_ACCESS_TTL_SECONDS` (60-86400, default 86400). The signing key may be absent when evaluation is off. Token operations then fail closed. Authorization resolves current role and active status from PostgreSQL. There is no public account or admin registration. Trusted operators can run `.\.venv\Scripts\python -m app.modules.auth.admin` once per intended admin after migration. It creates an identity and prints its UUID only. No admin HTTP functions or public token issuance exist.
+
+Errors have an `error` object containing `code`, `message`, `details` and `request_id`. The response header `X-Request-ID` carries the same ID. Readiness errors now follow this envelope.
 
 ## Environment
 
