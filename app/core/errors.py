@@ -1,10 +1,11 @@
 from uuid import uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, UUID4
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 
 
@@ -39,13 +40,28 @@ class APIError(Exception):
         self.status, self.code, self.message = status, code, message
 
 
+class RequestID:
+    """Forward ASGI sends directly so streaming timeouts cover server backpressure."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        identifier = str(uuid4())
+        scope.setdefault("state", {})["request_id"] = identifier
+
+        async def with_id(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["X-Request-ID"] = identifier
+            await send(message)
+
+        await self.app(scope, receive, with_id)
+
+
 def install_errors(app: FastAPI):
-    @app.middleware("http")
-    async def request_id(request: Request, call_next):
-        request.state.request_id = str(uuid4())
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
-        return response
+    app.add_middleware(RequestID)
 
     def error(request, status, code, message, details=None, headers=None):
         request_id = request.state.request_id

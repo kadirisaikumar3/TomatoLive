@@ -1,6 +1,6 @@
 # TomatoLive architecture
 
-## Phase 3 boundary
+## Phase 4 boundary
 
 Solid links describe implemented components. Dashed links show planned work.
 
@@ -26,7 +26,8 @@ flowchart LR
     Worker[Separate dispatch process] --> DB
     Auth --> Offers[Poll and accept rider offers]
     Offers --> Sessions
-    API -.-> Tracking[Realtime tracking]
+    Auth --> Tracking[Customer SSE and travel estimates]
+    Tracking --> Sessions
     API -.-> Support[Grounded support]
 ```
 
@@ -117,8 +118,30 @@ Compose runs the API and one worker from the same image. The worker uses a separ
 
 The rider primary key bounds storage to one latest row per rider. Each accepted ping also updates the receipt-time index. At five-second intervals, 100 moving riders imply an average of 20 pings per second. This is projected demand. Synchronized pings can arrive in bursts. The index filters by freshness only. Without a spatial index, ranking by distance could require evaluating every online candidate for each order. Measure write latency, query plans and pool contention under simulator load before choosing any additional infrastructure.
 
+## Phase 4 tracking
+
+One lifespan-managed sampler per API process serves all tracking streams. The async route uses the shared JWT verifier, checks customer role and filters the initial SELECT by both order and owner before sending headers. The query joins only an unreleased assignment and a location belonging to an active rider with an active user account. It projects no rider identity or payment details. Batch reads check active customer membership and match each subscriber's owner again. A missing or revoked order closes the subscription. Token expiry bounds event delivery.
+
+The initial read per connection and the shared batch use short-lived synchronous sessions in worker threads. A process-local lock serializes these reads so older results cannot overwrite newer observations. Admission waits up to five seconds for the lock. Tracking projections have a three-second local statement timeout. Healthy polling waits one second between batches and skips idle reads. One SELECT covers all distinct subscribed IDs, with no order or dispatch row locks. The existing three-plus-one API pool is unchanged. Dispatch remains an independent process. Simultaneous admissions can delay polling, so measure contention during the simulator.
+
+[Validated process settings](README.md#tracking-defaults) default to 300 pending and active streams combined. At one stream per order the two-minute workload could exceed 256 by 44, even with only 200 simultaneous rider slots because waiting orders can also be tracked. The cap is a workload target. Duplicate tabs, reconnect overlap and the five-second gate deadline can still cause rejection. The upper configuration bound permits testing up to two subscriptions per order. Capacity at these levels remains unverified. Each subscriber retains one latest state and one overwriteable queued update. Whole-state comparison includes assignment, location version, freshness and ETA, since accepting an offer does not increment the order version. Slow readers can miss intermediate states. A ten-second ASGI send timeout bounds blocked application sends. Client disconnect, cancellation and response completion unregister the subscriber. A terminal snapshot ends delivery. Streams rotate after 300 seconds or at JWT expiry, whichever comes first. Five minutes spans the two-minute arrival window with room for early and late clients, while keeping a finite drain time. Lifespan shutdown wakes subscribers and waits for the sampler. Servers that drain connections before lifespan shutdown may wait for stream rotation.
+
+Database failures after opening trigger retries at two, four and then eight seconds until success. Heartbeats continue independently and do not certify database availability. Clients must age last-known locations locally. Connections recover from a new PostgreSQL snapshot without an event log. HTTP proxy buffering and long-lived external connections still need deployment testing. See the [wire contract](README.md#event-contract).
+
+The request ID middleware forwards ASGI messages directly. This puts the server send inside the timeout and avoids intermediate frame buffering. A detected revocation clears pending state, suppresses previously dequeued frames and cancels an in-progress application send. Already transmitted bytes cannot be withdrawn. Detection waits for the next successful read. JWT expiry is enforced separately during sends. Ordinary updates cannot replace a queued terminal state. A lost connection can recover the final state on reconnect.
+
+A cancelled admission or poll waits for its shielded worker thread to close the session before releasing the lock. The three-second statement timeout covers user and tracking queries. Connection establishment and pool checkout have separate limits. Network failures can still delay shutdown. The one-second sampler targets five-second pings, and 15-second heartbeats use no SQL. The single queued state caps memory per slow client. The ten-second send budget is shorter than the heartbeat interval. These defaults require network and load validation.
+
+### Travel estimate
+
+The existing rider row holds one latest position. Sample only while an order is watched and keep at most 16 observations per tracked order and current assignment in process memory. Reset history on owner or assignment change and on restart. After the last ordinary disconnect retain samples for up to 30 seconds (half the freshness window), with at most one idle entry per configured stream slot. Check expiry on reuse and prune during polls. A reconnect first authenticates and reads PostgreSQL. Terminal state, detected access loss and shutdown discard active history. Separate replicas can have different histories. Repeated reads of the same row never create movement.
+
+Both timestamps must be within the past 60 seconds. An observation can lead receipt by at most five seconds under the rider API clock tolerance but must have occurred by the query time. Require increasing observation time, receipt time and location version. Reject jumps above 35 m/s relative to the last accepted sample. Choose the most recent valid baseline at least two seconds earlier. Divide haversine displacement (Earth radius 6371.0088 km) by elapsed observation seconds. Below 0.5 m/s report stationary. These are filtering assumptions. There is no default travel speed.
+
+Use the rider-to-restaurant plus restaurant-to-destination distance before pickup and rider-to-destination distance after pickup. Divide by unrounded measured speed and round remaining seconds upward. Report speed to three decimal places. A location can be fresh by receipt while its observation is unsuitable for ETA. Missing destination, insufficient observations and unreliable motion give explicit reasons. Straight-line displacement can understate road distance and speed along a curved path. GPS jitter can distort speed, and the estimate assumes constant future speed without preparation, traffic or multi-order delays. Polling may skip pings. There is no persistent location history.
+
 ## Later phases
 
 At capacity two, 100 riders have at most 200 simultaneous reservations and assignments combined. The 300-order benchmark must check overflow, capacity release, reassignment latency and zero duplicate assignments. The small concurrency smoke test only exercises local correctness.
 
-Tracking, ETA and AI remain planned. Recover realtime streams with snapshots and render AI statements from validated backend facts. Consider a versioned location cache only after measuring a bottleneck. Before deployment, prepare private networking, limited database roles, TLS, worker supervision, health checks and recovery tests.
+AI support remains planned. Render AI statements from validated backend facts. Consider a versioned location cache only after measuring a bottleneck. Before deployment, prepare private networking, limited database roles, TLS, worker supervision, health checks and recovery tests.

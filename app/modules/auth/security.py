@@ -37,6 +37,14 @@ def current_user(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> User:
+    user_id, role, _ = verified_claims(credentials, settings)
+    return active_user(session, user_id, role)
+
+
+def verified_claims(
+    credentials: HTTPAuthorizationCredentials | None, settings: Settings,
+) -> tuple[UUID, Role, int]:
+    """Return the verified expiry too, so long-lived responses can enforce it."""
     denied = APIError(401, "UNAUTHENTICATED", "Valid bearer token required.")
     if not credentials:
         raise denied
@@ -49,11 +57,16 @@ def current_user(
         )
         user_id = UUID(claims["sub"])
         role = Role(claims["role"])
-    except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
+        expiry = int(claims["exp"])
+    except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError, AttributeError):
         raise denied from None
+    return user_id, role, expiry
+
+
+def active_user(session: Session, user_id: UUID, role: Role) -> User:
     user = session.get(User, user_id)
     if not user or not user.is_active or user.role != role:
-        raise denied
+        raise APIError(401, "UNAUTHENTICATED", "Valid bearer token required.")
     return user
 
 

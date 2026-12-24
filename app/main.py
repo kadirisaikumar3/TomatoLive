@@ -13,11 +13,18 @@ from app.modules.evaluation.router import router
 from app.modules.orders.router import router as orders
 from app.modules.payments.router import router as payments
 from app.modules.riders.router import router as riders
+from app.modules.tracking.router import router as tracking
+from app.modules.tracking.service import TrackingHub
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
+    async with TrackingHub() as hub:
+        app.state.tracking = hub
+        try:
+            yield
+        finally:
+            del app.state.tracking
     engine.dispose()
 
 
@@ -28,6 +35,7 @@ app.include_router(orders)
 app.include_router(payments)
 app.include_router(riders)
 app.include_router(offers)
+app.include_router(tracking)
 
 
 @app.get("/")

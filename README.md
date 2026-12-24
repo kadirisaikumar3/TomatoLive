@@ -1,8 +1,8 @@
 # TomatoLive
 
-India AI Open Round 2 backend. Phase 3 adds a PostgreSQL dispatch worker and authenticated rider offers to the FastAPI order, payment and location APIs.
+India AI Open Round 2 backend. Phase 4 adds customer order tracking and measured-speed travel estimates to the FastAPI order, payment, dispatch and location APIs.
 
-READY creates a durable job. A separate process handles selection and expiry. Live tracking, ETA, AI support and deployment remain pending. No Redis or AI key is required.
+READY creates a durable job. A separate process handles selection and expiry. AI support and deployment remain pending. No Redis or AI key is required.
 
 ## Windows PowerShell
 
@@ -154,6 +154,60 @@ Acceptance converts a reservation to an assignment and leaves the order READY. T
 See [dispatch internals](ARCHITECTURE.md#dispatch-and-recovery) for ranking, concurrency guarantees and limitations.
 
 The isolated integration suite covers the evaluation workflow, dispatch races and worker health. The synchronization run passed 121 tests in 31.57 seconds. See [test evidence](ROADMAP.md#phase-3-evidence) for the bounded smoke measurement and outstanding benchmarks.
+
+## Phase 4 customer tracking
+
+Use `GET /api/orders/{id}/track` with a customer bearer JWT and the order UUID. The local source includes this route. Existing Phase 3 containers require a separately approved image update. With the updated application running, use PowerShell variables holding your own order ID and token.
+
+```powershell
+curl.exe -N -H "Accept: text/event-stream" -H "Authorization: Bearer $token" "http://127.0.0.1:8000/api/orders/$orderId/track"
+```
+
+Browser clients should use streaming fetch with the Authorization header. Native EventSource cannot set that header. Keep tokens out of URLs. Check the HTTP status before consuming the UTF-8 stream. Before opening, missing, invalid or expired credentials return 401, a valid noncustomer gets 403, and missing and foreign orders share 404. Invalid UUIDs return 422. Database, authentication configuration or capacity failures return 503. These use the existing JSON error envelope.
+
+### Event contract
+
+HTTP 200 uses `text/event-stream`, `Cache-Control: no-store` and `X-Accel-Buffering: no`. Each frame ends with a blank line. An illustrative initial frame follows.
+
+```text
+id: 52ffcb07abfb42ef9ecb61bc95d460a4-1
+event: snapshot
+data: {"order_id":"0e201757-092c-4c26-a15d-64195149d071","status":"READY","version":3,"assignment_id":null,"location":null,"fresh":false,"eta":{"seconds":null,"speed_mps":null,"basis":null,"reason":"unassigned"}}
+
+```
+
+| Event | Client action |
+| --- | --- |
+| `snapshot` | Replace state immediately on opening a nonterminal order. |
+| `update` | Replace the full state when any field changes, including freshness or ETA reliability. |
+| `terminal` | Replace state and stop reconnecting. DELIVERED or CANCELLED closes the stream. Already finished orders receive this as their only snapshot. |
+| `heartbeat` | Approximately every 15 seconds, empty JSON object with no ID. Indicates transport activity only. |
+
+All state events carry the same fields.
+
+- `order_id` is the order UUID. `status` follows PLACED, ACCEPTED, READY, PICKED_UP, DELIVERED or CANCELLED. `version` is the order version. It can stay constant across assignment or movement changes.
+- `assignment_id` is the current assignment UUID or null. Pending offers supply no rider data. `location` is null or the active assigned rider's latest stored `lat`, `lng` in degrees, integer `version`, nullable `observed_at` and `received_at` in ISO 8601 with offsets. No rider identity is sent. Terminal events clear assignment and location.
+- `fresh` requires a visible location received less than 60 seconds ago using PostgreSQL time. Treat stale positions as last known. Check timestamps locally during outages. ETA also requires recent observation time.
+- `eta` has integer remaining travel `seconds`, numeric `speed_mps`, `basis` equal to `measured` and null `reason` when available. Otherwise the first three are null and `reason` is one of `unassigned`, `terminal`, `location_unavailable`, `missing_timestamp`, `stale_location`, `missing_destination`, `missing_pickup`, `invalid_location`, `invalid_time`, `out_of_order`, `insufficient_history`, `stationary` or `implausible_speed`.
+
+State IDs combine a random per-connection hex UUID and a sequence starting at 1. Reconnect with a valid token after nonterminal EOF, using bounded exponential backoff on transport or 503 errors. Refresh expired credentials before retrying. Every connection reads current state. `Last-Event-ID` is ignored. Intermediate changes can be coalesced and there is no replay.
+
+Estimates divide straight-line distance via pickup (direct to delivery after pickup) by recently observed speed. They exclude routing, traffic, preparation and other stops. A restart clears samples. The last disconnect retains eligible samples for up to 30 seconds in a bounded reconnect cache. Reconnecting still requires authorization and a new database read. See [tracking internals](ARCHITECTURE.md#phase-4-tracking) for thresholds, resource limits and failure handling and [test evidence](ROADMAP.md#phase-4-evidence) for the local measurements.
+
+### Tracking defaults
+
+These optional process environment variables are read at application startup. The current Compose definition does not forward them. The defaults need no environment changes.
+
+| Variable | Default | Accepted range |
+| --- | ---: | ---: |
+| `TRACKING_MAX_STREAMS` | 300 | 1 to 600 |
+| `TRACKING_LIFETIME_SECONDS` | 300 | 30 to 3600 |
+| `TRACKING_POLL_SECONDS` | 1 | 0.25 to 5 |
+| `TRACKING_HEARTBEAT_SECONDS` | 15 | 5 to 30 |
+| `TRACKING_QUERY_SECONDS` | 3 | 1 to 10 |
+| `TRACKING_SEND_SECONDS` | 10 | 1 to 30 |
+
+A subscription counts during admission. Each reader has one pending state. Reconnect after normal stream rotation. Token expiry or a detected loss of access stops delivery. Revocation detection depends on successful polling. Frames already handed to the network cannot be recalled.
 
 ## Environment
 
