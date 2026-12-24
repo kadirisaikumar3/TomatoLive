@@ -1,8 +1,8 @@
 # TomatoLive
 
-India AI Open Round 2 backend. Phase 2C adds orders, payment verification and rider pings to the FastAPI, JWT and PostgreSQL foundation.
+India AI Open Round 2 backend. Phase 3 adds a PostgreSQL dispatch worker and authenticated rider offers to the FastAPI order, payment and location APIs.
 
-READY creates a durable job. Worker selection, offer APIs, live tracking, AI support and deployment remain pending. A full delivery currently needs a seeded assignment in an isolated test. No Redis or AI key is required.
+READY creates a durable job. A separate process handles selection and expiry. Live tracking, ETA, AI support and deployment remain pending. No Redis or AI key is required.
 
 ## Windows PowerShell
 
@@ -24,9 +24,12 @@ For a stopped stack, check port availability before startup. If already running,
 
 ```powershell
 if (Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 5433,8000 }) { throw 'Port in use' }
-docker compose -p tomatolive up -d --build --wait
+docker compose -p tomatolive up -d --build --wait tomatolive-db tomatolive-api
 if ($LASTEXITCODE -ne 0) { throw 'Startup failed' }
 docker compose -p tomatolive exec -T tomatolive-api alembic upgrade head
+if ($LASTEXITCODE -ne 0) { throw 'Migration failed' }
+docker compose -p tomatolive up -d --no-build --no-deps --pull never --wait tomatolive-worker
+if ($LASTEXITCODE -ne 0) { throw 'Worker startup failed' }
 docker compose -p tomatolive ps
 Invoke-RestMethod http://127.0.0.1:8000/ready
 ```
@@ -116,6 +119,41 @@ Set `PAYMENT_WEBHOOK_SECRET` privately in the API environment. Use the exact org
 ```
 
 Send `X-Signature: t=<unix seconds>,v1=<hex digest>`. Compute HMAC-SHA256 with the secret over the ASCII timestamp, a literal period and the exact body bytes. Preserve whitespace and line endings. The 300-second tolerance and 16 KiB limit are local choices. Success returns 200 with `{"received":true}`. The restaurant must still accept the order. Invalid signatures return 403. Replays, conflicting event IDs, mismatched amounts and invalid states return 409. Use a fresh event ID after a signed, well-formed payment for an existing order is rejected.
+
+## Phase 3 dispatch
+
+Run a matching API and worker against the same dedicated TomatoLive database at revision `0001_identity_core`. Compose uses one `tomatolive-worker` running the API image with `python -m app.modules.dispatch.worker`. Starting a worker processes real queued jobs. Use isolated test schemas for verification.
+
+The worker publishes no ports. Compose gives it only database settings, `DISPATCH_RADIUS_KM` and `DISPATCH_HEARTBEAT_PATH`. Every successful iteration, including an idle database poll, atomically replaces a monotonic timestamp on private tmpfs. The probe runs every five seconds and rejects missing, invalid, future or 15-second-old timestamps. Docker marks the worker unhealthy after three consecutive failed checks outside startup. The `unless-stopped` policy restarts an exited worker. An unhealthy process that stays running needs monitoring and intervention.
+
+For host development without the Compose worker, run the following in another PowerShell window at the repository root with the host database settings in the ignored .env file. The heartbeat is optional outside Compose.
+
+```powershell
+$env:DISPATCH_RADIUS_KM = "5"
+.\.venv\Scripts\python.exe -m app.modules.dispatch.worker
+```
+
+`DISPATCH_RADIUS_KM` defaults to 5 and accepts finite values greater than 0 and at most 20000. Ctrl+C requests a graceful stop. Restart with the same command. Idle workers wait 250 ms without holding a checked-out connection. An abandoned claim becomes eligible again after 10 seconds. Unavailable capacity leads to delays of 1, 2, 4 and then 8 seconds until capacity returns or the order is cancelled.
+
+Use the rider's bearer token on both routes. The rider UUID in the URL must match the token.
+
+**GET `/api/riders/{id}/offers`** returns only that rider's pending, unexpired offers for READY orders. An empty result is `{"offers":[]}`. The evaluator response has exactly these fields.
+
+```json
+{"offers":[{"offer_id":"00000000-0000-4000-8000-000000000003","order_id":"00000000-0000-4000-8000-000000000002"}]}
+```
+
+**POST `/api/riders/{id}/offers/{offerId}/accept`** takes no body. An example success response follows. The acceptance response fields are a local contract choice.
+
+```json
+{"offer_id":"00000000-0000-4000-8000-000000000003","order_id":"00000000-0000-4000-8000-000000000002","assignment_id":"00000000-0000-4000-8000-000000000004"}
+```
+
+Acceptance converts a reservation to an assignment and leaves the order READY. The assigned rider can then request PICKED_UP and DELIVERED. A successful replay returns the same assignment ID. At 30 seconds the offer expires, including when the worker is stopped. Late acceptance releases any still-pending reservation and returns 409. The worker must be running to issue the next offer. Cancelled orders reject acceptance, including replays. Missing authentication returns 401, a wrong role returns 403, and another rider's offer returns 404.
+
+See [dispatch internals](ARCHITECTURE.md#dispatch-and-recovery) for ranking, concurrency guarantees and limitations.
+
+The isolated integration suite covers the evaluation workflow, dispatch races and worker health. The synchronization run passed 121 tests in 31.57 seconds. See [test evidence](ROADMAP.md#phase-3-evidence) for the bounded smoke measurement and outstanding benchmarks.
 
 ## Environment
 

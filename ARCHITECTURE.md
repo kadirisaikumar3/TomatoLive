@@ -1,6 +1,6 @@
 # TomatoLive architecture
 
-## Phase 2C boundary
+## Phase 3 boundary
 
 Solid links describe implemented components. Dashed links show planned work.
 
@@ -23,8 +23,10 @@ flowchart LR
     Orders --> Sessions
     Orders --> Jobs[READY job in same transaction]
     Jobs --> DB
-    Worker[Dispatch worker] -.-> DB
-    API -.-> Redis[Location index and notifications]
+    Worker[Separate dispatch process] --> DB
+    Auth --> Offers[Poll and accept rider offers]
+    Offers --> Sessions
+    API -.-> Tracking[Realtime tracking]
     API -.-> Support[Grounded support]
 ```
 
@@ -86,9 +88,30 @@ All other transitions are rejected. Cancellation policy is a project choice. A p
 ## Transaction boundaries
 
 - The customer and key primary key arbitrates concurrent inserts. Under PostgreSQL READ COMMITTED a losing insert waits, then reads the committed response in a new statement. If the first writer rolls back, the competing insert can win. The SHA-256 fingerprint covers the parsed request including defaults, normalized UUID, two-place quote and sorted JSON keys. Supplying a quote versus omitting it changes the fingerprint. The claim, order, initial event and original snapshot commit together. No key expiry is implemented.
-- Status and payment writers lock the same order row before making decisions. Each status change advances the order version and adds one event. READY creates its unique job in the same commit. No HTTP handler searches for riders. Future assignment writers must take the same order lock first. Rider transitions recheck assignment after acquiring it.
+- Status and payment writers lock the same order row before making decisions. Each status change advances the order version and adds one event. READY creates its unique job in the same commit. No HTTP handler searches for riders. Assignment writers take the same order lock first. Rider transitions recheck assignment after acquiring it.
 - Verify raw bytes with constant-time digest comparison before parsing payment JSON. A unique event ID and raw payload hash distinguish exact replay from conflicting bytes. An authenticated event for a known order records APPLIED or REJECTED. Only an unpaid PLACED order with an exact amount match can receive its single successful payment. Cancellation first prevents payment. Payment first requires refund handling on cancellation. Invalid signatures and unknown orders create no payment records.
-- Rider pings use PostgreSQL UPSERT on the rider primary key. A newer observation advances the version and server receipt time. Initial evaluation rows have no observation timestamp. Optional device times must be newer than 60 seconds ago and at most five seconds ahead of database time. Untimestamped pings use server time, so original device ordering cannot be recovered for delayed packets. The indexed receipt time filters active candidates strictly newer than 60 seconds ago. This query prepares the candidate set only. Distance ranking, capacity selection and load benchmarks are pending.
+- Rider pings use PostgreSQL UPSERT on the rider primary key. A newer observation advances the version and server receipt time. Initial evaluation rows have no observation timestamp. Optional device times must be newer than 60 seconds ago and at most five seconds ahead of database time. Untimestamped pings use server time, so original device ordering cannot be recovered for delayed packets. The indexed receipt time filters active candidates strictly newer than 60 seconds ago.
+
+## Dispatch and recovery
+
+The worker runs independently of FastAPI. PostgreSQL stores jobs, leases, deadlines, reservations and assignments. One worker executes one operation at a time, using one connection at a time. A second worker can claim other jobs concurrently.
+
+1. A short transaction locks one due QUEUED, RETRY or WAITING_OFFER job, or an abandoned CLAIMED job, using `FOR UPDATE SKIP LOCKED`. Jobs sort by availability and UUID. It commits a new UUID lease token and ten-second deadline. This transaction never requests an order lock.
+2. A separate transaction locks order then job and verifies the token, deadline and current order state. A stale owner cannot apply a replaced claim. While this transaction holds the job lock, even a worker observing an expired lease must skip it. An active assignment ends dispatch. An existing pending offer is checked for expiry before any search.
+3. Selection joins active users and riders, fresh locations and unoccupied slots. SQL computes great-circle distance from the restaurant with the haversine formula and mean Earth radius 6371.0088 km. It clamps rounding error, handles the date line and includes the radius boundary. This estimates straight-line distance, independent of traffic and delivery coordinates.
+4. Offer history defines rounds per order. Eligible riders with fewer prior offers go first, then distance, rider UUID and slot number. A five-second cooldown after expiry avoids immediately reoffering to a lone rider. A moving rider can change rank between queries. The worker locks only one free slot using `FOR UPDATE OF rider_slots SKIP LOCKED`. A contended slot can be skipped even if geographically closer.
+5. After locking the slot, the worker checks both occupancy pointers and repeats the selected rider's activity, freshness and radius filters in a new READ COMMITTED statement. This catches movement committed since ranking. Subsequent pings can still change the rider's position. One transaction saves the reservation, PENDING offer and WAITING_OFFER job due at the same exact 30-second deadline. A miss schedules RETRY after 1, 2, 4 then 8 seconds. The counter saturates at four. Slow retries continue while READY so capacity overflow remains recoverable. A successful reservation resets backoff. Due-time ordering and offer history limit repeated work but cannot guarantee a maximum wait under sustained overload.
+
+### Locking and failure cases
+
+- Writers that touch multiple resources lock order, job, then slot before changing the offer or assignment. Capacity lives in slots, so dispatch needs no rider-wide lock. The claim-only transaction has no reverse lock dependency. Expiry commits before another search, avoiding holding two riders' slots across reassignment. Both worker transactions set a two-second lock timeout and five-second statement timeout. These limits apply to individual waits and statements.
+- Polling and acceptance require a current rider JWT and path ownership. Polling hides expired offers. Acceptance looks up immutable keys by rider and offer, then locks and rechecks the reservation. PostgreSQL wall time after lock acquisition must be strictly earlier than expiry. At or after the deadline, the API commits EXPIRED, slot release and QUEUED before returning 409. The worker performs the same transition for unanswered offers. Physical release can lag if every worker is stopped.
+- Acceptance swaps the two slot pointers in one update, marks the offer ACCEPTED, inserts the assignment and completes the job. Order state stays READY until pickup. Repeated success returns the original assignment ID. Cancellation first invalidates the offer. Cancellation after acceptance releases the assignment and blocks acceptance replays. Delivery and cancellation close the job and release capacity in the order transaction. The shared order lock serializes these decisions. Unique live rows and reciprocal foreign keys guard the final committed state.
+- A crash before claim commit leaves the original job. A crash during processing rolls back every occupancy change. The next claimant can replace an abandoned token on lease expiry. A crash after commit leaves durable results. Processing may run again, so uniqueness and state checks protect effects. Idle polling waits 250 ms and SQL errors trigger bounded backoff up to eight seconds. SIGINT and SIGTERM request shutdown after the current iteration. Unexpected process exits require an operator or supervisor to restart the worker.
+
+## Worker operations
+
+Compose runs the API and one worker from the same image. The worker uses a separate command, no published ports, a healthy database dependency and a 20-second shutdown grace period. Only database and dispatch settings reach the worker. After a successful poll or job iteration, the worker replaces its heartbeat on a private 64 KiB tmpfs. Failed transactions leave the prior timestamp untouched. A standard-library module checks freshness without opening a database connection. This proves recent loop progress, including idle operation. It does not establish that every job succeeds. Monitor queue age, repeated errors and unhealthy containers separately.
 
 ## Location query limits
 
@@ -96,6 +119,6 @@ The rider primary key bounds storage to one latest row per rider. Each accepted 
 
 ## Later phases
 
-PostgreSQL remains authoritative for orders, payments, assignments and capacity. At capacity two, 100 riders have at most 200 occupied slots. Queue overflow orders durably. Lock order, job, rider, slot, offer and assignment consistently. Commit expired reservation release and requeue before returning a rejection. Dispatch races still need separate tests.
+At capacity two, 100 riders have at most 200 simultaneous reservations and assignments combined. The 300-order benchmark must check overflow, capacity release, reassignment latency and zero duplicate assignments. The small concurrency smoke test only exercises local correctness.
 
-Version Redis writes, reject stale updates and repopulate missing cache entries from PostgreSQL. Recover realtime streams with snapshots. Render AI statements from validated backend facts. Before deployment, add an explicit cloud configuration separate from the local allowlist, private networking, limited database roles, TLS, health checks and recovery tests. No worker, Redis or AI service is running as part of this phase.
+Tracking, ETA and AI remain planned. Recover realtime streams with snapshots and render AI statements from validated backend facts. Consider a versioned location cache only after measuring a bottleneck. Before deployment, prepare private networking, limited database roles, TLS, worker supervision, health checks and recovery tests.

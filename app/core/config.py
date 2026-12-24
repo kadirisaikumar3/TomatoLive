@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     jwt_access_ttl_seconds: int = Field(default=86400, ge=60, le=86400)
 
     payment_webhook_secret: SecretStr | None = None
+    dispatch_radius_km: float = Field(default=5.0, gt=0, le=20000, allow_inf_nan=False)
 
     @field_validator("jwt_secret_key", "payment_webhook_secret", mode="before")
     @classmethod

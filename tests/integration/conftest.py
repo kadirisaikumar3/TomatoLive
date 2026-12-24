@@ -6,8 +6,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 
@@ -73,3 +73,45 @@ def db(migrated):
         with Session(connection, join_transaction_mode="create_savepoint") as session:
             yield session
         scope.rollback()
+
+
+def _race_sessions(migrated):
+    # Reuse only the engine whose physical host and database the existing fixture checked.
+    engine = migrated[0].engine
+    schema = "test_tomatolive_race_" + uuid4().hex
+
+    def isolate(connection):
+        connection.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
+        assert connection.exec_driver_sql("SELECT current_schemas(false)").scalar_one() == [schema]
+        connection.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql(f"CREATE SCHEMA {schema}")
+        isolate(conn)
+        config = Config("alembic.ini")
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
+    try:
+        factory = sessionmaker(engine)
+
+        @event.listens_for(factory, "after_begin")
+        def set_path(session, transaction, connection):
+            isolate(connection)
+
+        yield factory
+    finally:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(f"DROP SCHEMA {schema} CASCADE")
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("SELECT to_regnamespace(%s)", (schema,)).scalar_one() is None
+
+
+@pytest.fixture(scope="module")
+def sessions(migrated):
+    yield from _race_sessions(migrated)
+
+
+@pytest.fixture
+def dispatch_sessions(migrated):
+    # The worker sees every due job. Give each dispatch scenario its own queue.
+    yield from _race_sessions(migrated)

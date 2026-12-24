@@ -16,6 +16,7 @@ services:
       timeout: 3s
       retries: 12
   tomatolive-api:
+    image: tomatolive-tomatolive-api:latest
     build: .
     environment:
       <<: *database
@@ -37,5 +38,27 @@ services:
       interval: 15s
       timeout: 8s
       retries: 4
+  tomatolive-worker:
+    image: tomatolive-tomatolive-api:latest
+    command: ["python", "-m", "app.modules.dispatch.worker"]
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      <<: *database
+      POSTGRES_HOST: tomatolive-db
+      POSTGRES_PORT: "5432"
+      DISPATCH_RADIUS_KM: ${DISPATCH_RADIUS_KM:-5}
+      DISPATCH_HEARTBEAT_PATH: /run/tomatolive/heartbeat
+    tmpfs:
+      - /run/tomatolive:rw,noexec,nosuid,nodev,size=64k,uid=10001,mode=0700
+    depends_on:
+      tomatolive-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.modules.dispatch.health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 volumes:
   tomatolive-data:

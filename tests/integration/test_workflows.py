@@ -4,19 +4,17 @@ import hmac
 import json
 import secrets
 import time
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from itertools import product
 from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import event, func, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.core.db import get_session
@@ -29,8 +27,9 @@ from app.models import (
 from app.modules.auth.admin import provision_admin
 from app.modules.auth.models import Role
 from app.modules.auth.security import issue_token
+from app.modules.dispatch.worker import run_once
 from app.modules.orders.lifecycle import check_transition
-from app.modules.riders.router import online_locations
+from app.modules.riders.models import online_locations
 
 pytestmark = pytest.mark.anyio
 SECRET = secrets.token_hex(32)
@@ -41,40 +40,14 @@ def anyio_backend():
     return "asyncio"
 
 
-@pytest.fixture(scope="module")
-def sessions(migrated):
-    # Reuse only the engine whose physical host and database the existing fixture checked.
-    engine = migrated[0].engine
-    schema = "test_tomatolive_race_" + uuid4().hex
-
-    def isolate(connection):
-        connection.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
-        assert connection.exec_driver_sql("SELECT current_schemas(false)").scalar_one() == [schema]
-        connection.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
-
-    with engine.begin() as conn:
-        conn.exec_driver_sql(f"CREATE SCHEMA {schema}")
-        isolate(conn)
-        config = Config("alembic.ini")
-        config.attributes["connection"] = conn
-        command.upgrade(config, "head")
-    try:
-        factory = sessionmaker(engine)
-
-        @event.listens_for(factory, "after_begin")
-        def set_path(session, transaction, connection):
-            isolate(connection)
-
-        yield factory
-    finally:
-        with engine.begin() as conn:
-            conn.exec_driver_sql(f"DROP SCHEMA {schema} CASCADE")
-        with engine.connect() as conn:
-            assert conn.exec_driver_sql("SELECT to_regnamespace(%s)", (schema,)).scalar_one() is None
-
-
 @pytest.fixture
 async def api(sessions):
+    async with workflow_client(sessions) as client:
+        yield client
+
+
+@asynccontextmanager
+async def workflow_client(sessions):
     def scoped_session():
         with sessions() as session:
             yield session
@@ -249,6 +222,34 @@ async def test_concurrent_orders(api, sessions, quantity):
         owner = UUID(api.customer["id"])
         for model in (Order, IdempotencyRecord):
             assert db.scalar(select(func.count()).select_from(model).where(model.customer_id == owner)) == 1
+
+
+async def test_evaluation_to_dispatch_and_cancellation(dispatch_sessions):
+    async with workflow_client(dispatch_sessions) as api:
+        await api.accept()
+        assert (await api.change("READY")).status_code == 200
+        with dispatch_sessions() as db:
+            assert db.scalar(select(DispatchJob.state)) == "QUEUED"
+            assert db.scalar(select(Offer.id)) is None
+        assert run_once(dispatch_sessions, 5)
+        with dispatch_sessions() as db:
+            offer = db.scalars(select(Offer)).one()
+        rider = next(r for r in (api.rider, api.other_rider) if r["id"] == str(offer.rider_id))
+        path = f"/api/riders/{offer.rider_id}/offers"
+        response = await api.client.get(path, headers=auth(rider))
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {"offers": [{"offer_id": str(offer.id), "order_id": api.id}]}
+        take = f"{path}/{offer.id}/accept"
+        first, second = await race(dispatch_sessions, api.client.post(take, headers=auth(rider)),
+                                   api.client.post(take, headers=auth(rider)))
+        assert first.status_code == second.status_code == 200
+        assert first.json() == second.json()
+        assert (await api.change("CANCELLED")).status_code == 200
+        assert (await api.client.post(take, headers=auth(rider))).status_code == 409
+        with dispatch_sessions() as db:
+            assert db.scalars(select(Assignment.released_at)).one() is not None
+            assert db.get(RiderSlot, (offer.rider_id, offer.slot_number)).assignment_id is None
+            assert db.scalar(select(Payment.status)) == "REFUND_PENDING"
 
 
 async def test_payment_gate_and_ownership(api):

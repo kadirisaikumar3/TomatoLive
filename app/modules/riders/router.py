@@ -11,11 +11,10 @@ from app.core.contracts import Database, ERRORS
 from app.core.errors import APIError
 from app.modules.auth.models import Role, User
 from app.modules.auth.security import require_self
-from app.modules.riders.models import Rider, RiderLocation
+from app.modules.riders.models import OFFLINE, Rider, RiderLocation
 from app.modules.riders.schemas import Point
 
 router = APIRouter(responses=ERRORS)
-OFFLINE = timedelta(seconds=60)
 
 
 class Ping(Point):
@@ -26,18 +25,6 @@ class Receipt(BaseModel):
     updated: bool
     version: int
     received_at: AwareDatetime
-
-
-def online_locations(*, as_of=None):
-    """Fresh, active candidates for the future dispatch worker."""
-    now = func.statement_timestamp() if as_of is None else as_of
-    return (
-        select(RiderLocation)
-        .join(Rider, Rider.id == RiderLocation.rider_id)
-        .join(User, User.id == Rider.id)
-        .where(User.is_active, Rider.is_active,
-               RiderLocation.received_at > now - OFFLINE)
-    )
 
 
 @router.post("/api/riders/{id}/location")

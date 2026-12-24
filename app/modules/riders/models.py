@@ -1,11 +1,16 @@
+from datetime import timedelta
+
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Computed, DateTime, Float, ForeignKey,
-    ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, Uuid, true,
+    ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, Uuid, func, select, true,
 )
 from sqlalchemy.orm import mapped_column
 
 from app.core.db import Base
 from app.core.model_fields import coordinates, timestamp
+from app.modules.auth.models import User
+
+OFFLINE = timedelta(seconds=60)
 
 
 class Restaurant(Base):
@@ -44,6 +49,17 @@ class RiderLocation(Base):
     __table_args__ = (
         coordinates(), CheckConstraint("version > 0"),
         Index("ix_location_received", "received_at"),
+    )
+
+
+def online_locations(*, as_of=None):
+    """Shared freshness and activity filter for the dispatch query."""
+    now = func.statement_timestamp() if as_of is None else as_of
+    return (
+        select(RiderLocation)
+        .join(Rider, Rider.id == RiderLocation.rider_id)
+        .join(User, User.id == Rider.id)
+        .where(User.is_active, Rider.is_active, RiderLocation.received_at > now - OFFLINE)
     )
 
 

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 import app.models  # Register cross-module foreign keys before the first request.
 from app.core.db import engine, get_session
 from app.core.errors import error_response, install_errors
+from app.modules.dispatch.router import router as offers
 from app.modules.evaluation.router import router
 from app.modules.orders.router import router as orders
 from app.modules.payments.router import router as payments
@@ -26,6 +27,7 @@ app.include_router(router)
 app.include_router(orders)
 app.include_router(payments)
 app.include_router(riders)
+app.include_router(offers)
 
 
 @app.get("/")

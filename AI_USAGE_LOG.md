@@ -63,3 +63,27 @@ Codex added real PostgreSQL tests with independent sessions and a transaction ba
 Codex reproduced a precision issue in optional JSON quotes before fingerprinting. Server prices and signed payment amounts already used decimal arithmetic. The correction compares the quote with the original decimal input and rejects duplicate JSON keys. The review also centralized transition checks and documented the allowed status values in OpenAPI.
 
 Regression checks cover 144 role and state combinations, the exact 60-second offline cutoff, ambiguous input and the API contracts. The full PostgreSQL-backed suite passed 91 tests in 12.81 seconds with no failures or skips. Both schema cleanup checks passed. API image synchronization and live verification remain pending.
+
+## Phase 3 dispatch
+
+Phase 2C image synchronization and publication subsequently completed at commit `d62fff46cfc822402bb39c2310910106ed6305e8`. Codex checked that checkpoint and the running services, reviewed migration 0001 and reused the existing PostgreSQL tables. It generated the standalone worker, SQL distance ranking, lease and reservation transitions, rider routes, configuration, documentation and integration tests. The developer required PostgreSQL authority, separate asynchronous execution, capacity safety and strict deadline enforcement.
+
+The first focused run passed nine tests in 9.85 seconds. An expanded run passed 16 tests in 15.91 seconds. Its two-thread smoke test processed 12 jobs in 0.437 seconds. Subsequent changes included capped retry counters, shared freshness filtering, additional recovery cases and an evaluation-to-cancellation test.
+
+After interruption, the full-suite result was unavailable. Codex found the README contained only zero bytes and reconstructed it from the published file and the Phase 3 additions. A resumed run reported 36 passes and 74 setup errors because the dedicated database was stopped. Codex started the existing TomatoLive database container only. One test schema existed before the successful rerun and remained afterward. It was left untouched. The new fixtures verified removal of their own schemas.
+
+The final suite passed 110 tests in 25.35 seconds with no failures or skips. Two worker threads processed 12 prepared jobs in 0.550 seconds, reserving eight slots and deferring four orders. Eight subsequent acceptances succeeded without exceeding two assignments per rider. This exercise used independent PostgreSQL transactions and excluded acceptance time from the measurement. The official load benchmark, production process supervision and live image verification remain pending. No persistent migration, new dependency, Redis, deployment or paid API call was required.
+
+## Phase 3 pre-commit review
+
+Codex compared the reconstructed README against the Phase 2C commit and reviewed the dispatch paths and PostgreSQL constraints. Read-only catalog checks found one pre-existing race-test schema consistent with the isolated fixture. Its exact origin was unconfirmed. No other TomatoLive client connection was observed. The schema remained untouched.
+
+A new test moved a rider outside the radius on another connection after slot ranking. It reproduced an incorrect reservation before the fix. The worker now rechecks eligibility after locking the slot and applies lock and statement timeouts during claims as well as processing. Eight added test cases cover this race, timeout settings, skipped locks, acceptance rollback, concurrent expiry and cancellation, and overflow recovery after delivery.
+
+The full review run passed 118 tests in 30.71 seconds with zero failures or skips. Its two-worker smoke run dispatched 12 prepared jobs in 0.550 seconds. Eight reservations were accepted afterward and four jobs remained in retry. Cleanup checks passed. Docker synchronization and the competition workload remain pending.
+
+## Phase 3 Docker synchronization
+
+Codex preserved the Phase 2C rollback image, configured one Compose worker using the API image and added a standard-library progress probe. Three new tests cover idle and working iterations, stale or invalid timestamps and failed polls. The isolated suite passed 121 tests in 31.57 seconds with no failures or skips. The bounded smoke run processed 12 jobs in 0.575 seconds with eight reservations and four retries. Acceptance followed separately.
+
+One build produced 40 matching runtime files including the new health module. Local checks verified both services, unauthorized offer requests, disabled evaluation, heartbeat progress, clean worker exit and restart. The existing PostgreSQL container, public schema metadata and business counts were unchanged. The pre-existing test schema remained untouched. No competition-scale benchmark or cloud deployment was performed.
