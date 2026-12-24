@@ -5,8 +5,8 @@ The conservative submission target is December 26, 2026 at 11:59 PM IST. This is
 | Date | Scope and exit check |
 | --- | --- |
 | Dec 23 | Phase 1 published. Preserve the original foundation commit and local database volume. |
-| Dec 24 | Phase 2B covers identity, evaluation actors, core schema, environment configuration and isolated migration tests. Review before committing. |
-| Dec 24-25 | After approval, add orders, customer idempotency, payment verification and location writes. Prepare private deployment settings and migration checks progressively. |
+| Dec 24 | Phase 2B published with identity, evaluation actors, core schema, configuration and isolated migration tests. |
+| Dec 24-25 | Phase 2C source reviewed and tested locally for orders, customer idempotency, payment verification, location writes and transactional READY jobs. API image synchronization and live checks await approval. Prepare private deployment settings and migration checks progressively. |
 | Dec 25 | Implement durable asynchronous dispatch, capacity reservations, late acceptance handling and PostgreSQL race tests. Follow with authenticated tracking, ETA and grounded AI support. |
 | Dec 26 | Exercise 200-order simulation and 300 orders in two minutes with 100 riders. Check queued overflow, zero duplicate assignments and capacity limits. With approval, deploy, test externally and submit early. |
 | Dec 27 | Contingency only if the official portal confirms an extension. |

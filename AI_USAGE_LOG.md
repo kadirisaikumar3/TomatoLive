@@ -49,3 +49,17 @@ With approval, Codex recreated only the API using the existing Phase 2B image. B
 The final pre-commit review recorded 67 passes in 6.07 seconds with zero failures and zero skips. It identified two documentation issues. OpenAPI still described the default FastAPI validation error, and this log ended before the infrastructure work. Codex appended this chronology and added a shared Pydantic error envelope and request ID header to the applicable 404, 422 and 503 response declarations. Four regression cases compare OpenAPI and runtime responses. Runtime handlers were unchanged. The running image predates the OpenAPI correction.
 
 After these corrections, one full run passed 71 tests in 6.13 seconds with zero failures and zero skips. PostgreSQL integration tests used the existing temporary schemas and rollback checks.
+
+## Phase 2C development
+
+The corrected Phase 2B API image was subsequently synchronized and verified. Phase 2B commit `11cd82ecee08fa044b2cd34522cd1777b32f53ff` was pushed to main. The existing containers were started after the break and the startup checks passed.
+
+Codex reviewed the existing schema and generated FastAPI order, status, payment and rider routes, authorization checks, transaction logic, configuration, tests and documentation. The existing schema supports these changes. Project choices include a single mock meal price, the cancellation policy, webhook freshness tolerance and optional location observation times. A READY order creates a job. Dispatch selection and offer handling remain future work.
+
+Codex added real PostgreSQL tests with independent sessions and a transaction barrier in an isolated schema. The first focused run passed 14 tests in 7.94 seconds. After further coverage, the full suite passed 88 tests in 16.75 seconds with no failures or skips. This run exercised the application in process and checked test schema removal. It did not measure production throughput or test a rebuilt API image. No persistent migration, deployment or external AI request was performed.
+
+## Phase 2C pre-commit review
+
+Codex reproduced a precision issue in optional JSON quotes before fingerprinting. Server prices and signed payment amounts already used decimal arithmetic. The correction compares the quote with the original decimal input and rejects duplicate JSON keys. The review also centralized transition checks and documented the allowed status values in OpenAPI.
+
+Regression checks cover 144 role and state combinations, the exact 60-second offline cutoff, ambiguous input and the API contracts. The full PostgreSQL-backed suite passed 91 tests in 12.81 seconds with no failures or skips. Both schema cleanup checks passed. API image synchronization and live verification remain pending.

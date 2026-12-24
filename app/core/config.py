@@ -20,7 +20,9 @@ class Settings(BaseSettings):
     jwt_audience: str = Field(default="tomatolive-api", min_length=1, max_length=128)
     jwt_access_ttl_seconds: int = Field(default=86400, ge=60, le=86400)
 
-    @field_validator("jwt_secret_key", mode="before")
+    payment_webhook_secret: SecretStr | None = None
+
+    @field_validator("jwt_secret_key", "payment_webhook_secret", mode="before")
     @classmethod
     def empty_key(cls, value):
         return None if value == "" else value
@@ -35,6 +37,11 @@ class Settings(BaseSettings):
             raise ValueError("Replace the example password")
         if self.enable_eval_endpoints and not self.jwt_secret_key:
             raise ValueError("Evaluation requires a JWT signing key")
+        if self.payment_webhook_secret:
+            secret = self.payment_webhook_secret.get_secret_value()
+            if (len(secret.strip()) < 16 or secret.startswith("replace_")
+                    or self.payment_webhook_secret in (self.jwt_secret_key, self.postgres_password)):
+                raise ValueError("Use an independent webhook signing secret")
         if self.jwt_secret_key:
             key = self.jwt_secret_key.get_secret_value()
             if (len(key.strip().encode()) < 32 or key.startswith("replace_")

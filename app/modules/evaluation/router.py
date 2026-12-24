@@ -1,4 +1,3 @@
-from random import uniform
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -13,21 +12,10 @@ from app.core.errors import APIError, error_response
 from app.modules.auth.models import Role, User
 from app.modules.auth.security import issue_token
 from app.modules.riders.models import Restaurant, Rider, RiderLocation, RiderSlot
+from app.modules.riders.schemas import Point
 
 router = APIRouter()
 Count = Annotated[int, Field(strict=True, ge=0, le=500)]
-
-
-class Point(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
-    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
-
-    def nearby(self):
-        return {
-            "lat": max(-90, min(90, self.lat + uniform(-0.002, 0.002))),
-            "lng": max(-180, min(180, self.lng + uniform(-0.002, 0.002))),
-        }
 
 
 class ActorRequest(BaseModel):
