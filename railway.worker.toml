@@ -1,0 +1,7 @@
+[build]
+builder = "DOCKERFILE"
+
+[deploy]
+startCommand = "python -m app.modules.dispatch.worker"
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10

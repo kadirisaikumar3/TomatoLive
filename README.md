@@ -4,6 +4,8 @@ India AI Open Round 2 backend. FastAPI handles orders, payments, dispatch, track
 
 READY creates a durable job. A separate process handles selection and expiry. Support works with a clearly marked local fallback by default. Gemini tool calling requires separate configuration. Deployment remains pending.
 
+See [Deployment](DEPLOYMENT.md) for private database references, API-only migrations, worker health, SSE verification, hosting costs and the January availability plan.
+
 ## Windows PowerShell
 
 Use Python 3.13 and Docker Desktop with Linux containers. Run from the repository root. Start in a shell without inherited POSTGRES_* overrides. Shell variables override .env. For a fresh checkout, generate a private .env once. Keep the same password with the persistent database volume.
@@ -283,7 +285,7 @@ See [support architecture](ARCHITECTURE.md#phase-5-support) for tool boundaries 
 
 ## Environment
 
-POSTGRES_USER and POSTGRES_DB identify the dedicated role and database. POSTGRES_PASSWORD is a required private value. POSTGRES_HOST and POSTGRES_PORT default to 127.0.0.1 and 5433 for host Python. Compose overrides both inside the API with tomatolive-db and 5432. Only these two address pairs are accepted. Never point the service at another project's database.
+POSTGRES_USER and POSTGRES_DB identify the dedicated role and database. POSTGRES_PASSWORD is a required private value. POSTGRES_TARGET defaults to local, which accepts only 127.0.0.1 port 5433 for host Python or tomatolive-db port 5432 for Compose. The separate railway mode accepts only the dedicated private hostname in the deployment guide. Never point the service at another project's database.
 
 See [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [AI usage](AI_USAGE_LOG.md).
 

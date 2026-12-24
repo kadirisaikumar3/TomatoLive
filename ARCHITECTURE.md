@@ -218,4 +218,6 @@ G2 drained all 200 orders in 133.22 s. Eight SSE subscribers observed movement a
 
 ## Deployment considerations
 
+The [deployment guide](DEPLOYMENT.md) defines one public API and one private worker built from the same Dockerfile. Both use private PostgreSQL. Only the API release runs Alembic. The worker starts after schema verification. The local database allowlist remains the default. Railway mode accepts only `tomatolive-db.railway.internal:5432` and requires TLS. The API uses the platform port or 8000. Only the API gets evaluation, JWT and payment settings.
+
 Live AI verification remains pending. Consider a versioned location cache only after measuring a bottleneck. Before deployment, prepare private networking, limited database roles, TLS, worker supervision, health checks and recovery tests.

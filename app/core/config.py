@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -13,6 +14,7 @@ class Settings(BaseSettings):
     postgres_user: str = Field(min_length=1)
     postgres_db: str = Field(min_length=1)
     postgres_password: SecretStr = Field(min_length=1)
+    postgres_target: Literal["local", "railway"] = "local"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = Field(default=5433, ge=1, le=65535)
     enable_eval_endpoints: bool = False
@@ -41,10 +43,14 @@ class Settings(BaseSettings):
         return None if value == "" else value
 
     @model_validator(mode="after")
-    def validate_local_target(self):
-        if (self.postgres_host, self.postgres_port) not in {
-            ("127.0.0.1", 5433), ("tomatolive-db", 5432)
-        }:
+    def validate_settings(self):
+        target = (self.postgres_host, self.postgres_port)
+        if self.postgres_target == "railway":
+            if target != ("tomatolive-db.railway.internal", 5432):
+                raise ValueError("Expected the private TomatoLive PostgreSQL service")
+            if any(os.getenv(key) for key in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS")):
+                raise ValueError("Remove libpq connection overrides")
+        elif target not in {("127.0.0.1", 5433), ("tomatolive-db", 5432)}:
             raise ValueError("Expected TomatoLive local or Compose address")
         if self.postgres_password.get_secret_value() == "replace_with_random_secret":
             raise ValueError("Replace the example password")
@@ -82,6 +88,7 @@ class Settings(BaseSettings):
             host=self.postgres_host,
             port=self.postgres_port,
             database=self.postgres_db,
+            query={"sslmode": "require"} if self.postgres_target == "railway" else {},
         )
 
 
