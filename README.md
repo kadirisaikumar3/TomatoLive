@@ -1,6 +1,6 @@
 # TomatoLive
 
-India AI Open Round 2 backend. Phase 5 adds order support to the FastAPI order, payment, dispatch, tracking and location APIs.
+India AI Open Round 2 backend. FastAPI handles orders, payments, dispatch, tracking, rider locations and customer support. Phase 6 adds an isolated HTTP simulator. See [local benchmark results](#local-benchmark-results) for measured limits.
 
 READY creates a durable job. A separate process handles selection and expiry. Support works with a clearly marked local fallback by default. Gemini tool calling requires separate configuration. Deployment remains pending.
 
@@ -153,7 +153,7 @@ Acceptance converts a reservation to an assignment and leaves the order READY. T
 
 See [dispatch internals](ARCHITECTURE.md#dispatch-and-recovery) for ranking, concurrency guarantees and limitations.
 
-The isolated integration suite covers the evaluation workflow, dispatch races and worker health. The synchronization run passed 121 tests in 31.57 seconds. See [test evidence](ROADMAP.md#phase-3-evidence) for the bounded smoke measurement and outstanding benchmarks.
+The isolated integration suite covers the evaluation workflow, dispatch races and worker health. The Phase 3 synchronization run passed 121 tests in 31.57 seconds. See [test evidence](ROADMAP.md#phase-3-evidence) for the bounded smoke measurement.
 
 ## Phase 4 customer tracking
 
@@ -211,7 +211,7 @@ A subscription counts during admission. Each reader has one pending state. Recon
 
 ## Phase 5 customer support
 
-Send `POST /api/support/ask` with `Authorization: Bearer <customer-jwt>` and JSON. The endpoint is the supplied M7 route. The JSON fields below are project choices because the repository contains no more specific official schema. The earlier Phase 5 image serves this route. The new quota controls require a separately approved migration and image update.
+Send `POST /api/support/ask` with `Authorization: Bearer <customer-jwt>` and JSON. The endpoint is the supplied M7 route. The JSON fields below are project choices because the repository contains no more specific official schema. The synchronized API and worker include the PostgreSQL-backed provider quota controls.
 
 ```json
 {
@@ -277,7 +277,7 @@ The process permits four concurrent exchanges, 30 starts per rolling minute and 
 
 Budget exhaustion (`budget`), unavailable accounting (`accounting_unavailable`) and shared HTTP 429 cooldowns (`rate_limited`) return deterministic fallback when authorized facts are available. There are no automatic retries. Pacific midnight is an unconfirmed policy assumption. These controls cover requests from this database only. They cannot enforce provider-wide tokens, costs or usage from other keys.
 
-The pre-quota checkpoint passed 179 tests, matched 47 runtime files and passed eight HTTP fallback checks. Two live attempts were unsuccessful. The second confirmed timeout fallback. Credential-free GETs returned HTTP 403 in both clients. Live Gemini function calling remains unverified. The updated quota implementation passed all 196 regression tests in 68.26 seconds with simulated provider responses and isolated PostgreSQL schemas. Persistent migration and image synchronization remain pending.
+The pre-quota checkpoint passed 179 tests, matched 47 runtime files and passed eight HTTP fallback checks. Two live attempts were unsuccessful. The second confirmed timeout fallback. Credential-free GETs returned HTTP 403 in both clients. Live Gemini function calling remains unverified. The updated quota implementation passed all 196 regression tests in 68.26 seconds with simulated provider responses and isolated PostgreSQL schemas. The pre-migration backup passed archive listing verification. Revision `0002_support_provider_attempts` was applied locally, all 50 runtime files matched, and the API and worker were synchronized. Phase 5 was published at `f974d2f`.
 
 See [support architecture](ARCHITECTURE.md#phase-5-support) for tool boundaries and [validation status](ROADMAP.md#phase-5-evidence) for the distinction between mocked tests and live verification.
 
@@ -286,3 +286,53 @@ See [support architecture](ARCHITECTURE.md#phase-5-support) for tool boundaries 
 POSTGRES_USER and POSTGRES_DB identify the dedicated role and database. POSTGRES_PASSWORD is a required private value. POSTGRES_HOST and POSTGRES_PORT default to 127.0.0.1 and 5433 for host Python. Compose overrides both inside the API with tomatolive-db and 5432. Only these two address pairs are accepted. Never point the service at another project's database.
 
 See [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [AI usage](AI_USAGE_LOG.md).
+
+## Phase 6 isolated dispatch simulator
+
+From the repository root, use the existing development environment and local TomatoLive PostgreSQL on 127.0.0.1 port 5433. The CLI takes database settings from the ignored local .env, starts its own loopback HTTP server and runs the application worker loop against a new disposable schema. It requires permission to create schemas. No running API URL, production signing key, Gemini key or Docker change is needed.
+
+Inspect options without launching a workload:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.simulate_dispatch --help
+```
+
+Run each benchmark only after separate approval.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.simulate_dispatch saturation
+.\.venv\Scripts\python.exe -B -m scripts.simulate_dispatch throughput
+.\.venv\Scripts\python.exe -B -m scripts.simulate_dispatch g2
+```
+
+| Preset | Workload | Success condition |
+|---|---|---|
+| saturation | 300 orders, 100 riders, capacity 2 | Hold 200 assignments and retain 100 unfinished jobs |
+| throughput | 300 orders, 100 riders, 120 seconds maximum | Complete deliveries and drain jobs |
+| g2 | 200 orders, 100 moving riders, 8 SSE subscribers, 180 seconds maximum | Observe real expiry, offline recovery, changing locations and ETA, then drain |
+
+The competition specifies G2 scale and the separate 300-order, two-minute dispatch evaluation. Timing, saturation, stream counts and completion criteria here are local test choices. Defaults use one restaurant, 3 orders/s (G2 uses 2), 5 s pings, 5 m/s circular motion, 2 s polling, immediate acceptance and 5 s delivery after pickup (G2 uses 20). One G2 rider pauses until second 66. The first offer seen by a polling G2 rider is deliberately unanswered. The seed controls synthetic geography. UUIDs and scheduling vary.
+
+Use `--riders`, `--orders`, `--capacity`, `--rate`, `--ping`, `--speed`, `--poll`, `--accept-delay`, `--delivery`, `--concurrency`, `--subscribers`, `--seed` and `--duration` to override defaults. Timing arguments are seconds. Set speed to zero for static non-G2 fixtures. Keep G2 long enough to observe 60 seconds of silence and recovery.
+
+Standard output is JSON. Standard error carries a short summary and cleanup confirmation. Exit 0 means the checks passed, 1 indicates failed checks or a deadline, and 2 indicates execution or configuration failure. Check cleanup before another run. Hard termination may leave an isolated schema that needs separate investigation. Do not treat fixture timings as competition results.
+
+### Local benchmark results
+
+These runs used 100 riders with two slots each. The driver, API and dispatch loop shared a local process. Standalone production throughput remains unverified.
+
+| Workload | Observed result |
+|---|---|
+| Saturation retest | In 100.89 s, all 300 orders reached READY. Holding 200 assignments left 100 recoverable jobs and zero pending reservations. |
+| Throughput | **Failed the 120 s deadline and queue drainage.** The cutoff audit counted 145/300 deliveries, 69 active assignments, 34 outstanding jobs and 52 orders still before READY. No duplicate assignments or capacity violations were detected. |
+| G2 moving riders | **200/200 delivered in 133.22 s** within the local 180 s limit. Zero audited correctness violations. One deliberately ignored offer expired, a silent rider went offline and recovered, and all eight SSE streams delivered terminal frames. The streams recorded 23 location changes and 15 ETA changes. |
+
+The eight-permit default was retained. Increasing the limit to 16 reduced saturation throughput from 29.94 to 26.14 requests/s and increased missed location ticks from 34.9% to 52.4%.
+
+The driver could not sustain five-second location updates at full scale. Throughput missed 1,162 of 2,300 scheduled ticks and G2 missed 713 of 2,553. G2 location ingestion p95 was 498 ms against a 250 ms internal target. Ping-to-SSE propagation p95 was 6.86 s over 23 matched changes against a 2 s target, including simulator admission delay.
+
+### Reading the simulator report
+
+Compare completed requests using `latency_ms` (HTTP after admission), `wait_ms` (queue delay for admitted requests) and `end_to_end_ms` (submission through response). Use the individual distributions, since percentiles do not add. Check cancellations and waiting counts alongside them. Compare planned arrivals with actual admission offsets and per-rider intervals. The report records skipped ticks and discovery polls suppressed for confirmed full riders. Occupied riders continue sending locations.
+
+Inspect `database` and `violations` for the cutoff snapshot, then `post_shutdown` and `reconciliation` for late effects. A deadline miss always fails. Use the built-in database observer only. An external watchdog should monitor process resources and time without querying disposable tables during teardown. If shutdown is unconfirmed, investigate the retained schema before any further run.

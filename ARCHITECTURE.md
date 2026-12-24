@@ -1,6 +1,6 @@
 # TomatoLive architecture
 
-## Phase 5 boundary
+## Application boundary
 
 Solid links describe implemented components. Dashed links show planned work.
 
@@ -186,8 +186,36 @@ HTTP 429 records a cooldown on the charge using the greater deadline. Admission 
 
 One six-second deadline covers both model turns and the intervening tool lookup. Initial and final database reads are separate. Network cancellation aborts the transport and releases capacity in a finally block. A cancelled database read still drains its worker before releasing the session. Latency suitability requires live measurement. The adapter does not log prompts, responses, keys or provider errors. Sixteen fixed locks serialize same-order observation updates without holding a lock across network I/O. A change in customer or assignment, including terminal release, drops old support samples on the next read.
 
-## Later phases
+## Phase 6 simulator
 
-At capacity two, 100 riders have at most 200 simultaneous reservations and assignments combined. The 300-order benchmark must check overflow, capacity release, reassignment latency and zero duplicate assignments. The small concurrency smoke test only exercises local correctness.
+The CLI uses a dedicated process, a Uvicorn thread bound to an ephemeral IPv4 loopback port and a separate asynchronous HTTPX driver. It generates ephemeral signing secrets, disables Gemini and enables actor provisioning inside that process only. The app, tracking hub, sampler and dispatch worker share the usual SQLAlchemy pool (three connections plus one overflow). A separate administrative connection owns schema setup and cleanup. The simulator calls the real claim-and-process loop through `run_once` off the event loop with a 250 ms idle wait. No Docker service is invoked.
+
+The CLI rejects alternate hosts, ports, database names and libpq routing overrides. It creates a unique schema on the local TomatoLive database. Every application connection uses only that schema in its search path, and each transaction checks its physical target and effective schema. Alembic installs the approved revision on that connection. A finally block stops the local server, disposes the pool, drops only the newly created schema and checks its absence. Forced OS termination or loss of PostgreSQL can interrupt cleanup.
+
+### Measurements and assumptions
+
+- After actor setup and initial pings, order arrivals follow a monotonic schedule. One synthetic restaurant and seeded rider positions make the initial nearest-rider choice independently checkable using great-circle distance before movement starts. Subsequent offers use the real ranking policy. The simulator does not reconstruct every concurrent eligibility decision.
+- Each free HTTP permit advances a rotating FIFO queue selector. In ten turns under full contention, ongoing lifecycle steps and locations each receive three, offer acceptance receives two, and creation and discovery each receive one. Empty queues are skipped. The eight permits are shared. Progress depends on permits returning. Only distinct confirmed assignments count toward full occupancy. Delivery starts discovery again before the release transaction. Pending offers never justify suppression.
+- Polls and pings follow staggered absolute schedules. Each rider awaits its previous ping and skips missed periods. Initial positions remain fixed until the first nearest-rider check. Intentional G2 silence is excluded from missed pings. Admission lag includes scheduling and queueing. Separate distributions cover driver loop delay, pool acquisition including pre-ping, and successful SQL execution. Database probes include setup traffic after migration and cutoff observation. They add clock, locking and sample storage overhead and do not isolate PostgreSQL lock waits.
+- Tracking uses separate bounded subscriber slots. JSON reports nearest-rank percentiles in milliseconds. HTTP measurements start after admission. Stream setup ends at response headers. Tracking lag runs from ping submission to receipt of a changed SSE location matched by receipt time, location version and coordinates. Unmatched or coalesced pings are excluded. The first snapshot is not a propagation sample.
+- A schema-local trigger timestamps dispatch job insertion within the READY transaction, observes free slots, freshness and distance at insertion, and records transitions to RETRY. First-offer latency is grouped by observed eligibility. Full occupancy at insertion or an observed full-capacity retry before the first offer moves that order into the capacity group. These samples cannot prove continuous availability between observations. Trigger and search-path checks add benchmark overhead.
+- Sampled queue depth includes all unfinished dispatch jobs. JSON includes final depth and observed peaks, worker polls and processed jobs, expiries, retries, status counts, process CPU seconds and sampled pool checkouts. CPU includes the simulator, API and worker, excluding the database. The deadline bounds the workload, with setup, cancellation, audit and cleanup outside the pacing window.
+- Independent SQL checks inspect assignment history, active slot pointers, reservations, acceptance timestamps, actor IDs on rider transitions, payment effects and job state. The client also attempts cross-rider acceptance and requires rejection. Throughput and G2 require drainage. Saturation intentionally retains overflow. Only the first G2 offer observed by the polling driver is deliberately ignored. A separate silent rider may cause further expirations. G2 requires real expiration, observed offline recovery and changes in SSE location and ETA.
+
+### Cutoff and shutdown
+
+The driver seals admission on completion or timeout, cancels producers and callers, and takes a read-only REPEATABLE READ snapshot. The first snapshot may include commits during acquisition. The report exposes that delay and preserves the monotonic deadline decision. A second audit after shutdown reconciles aggregate client acknowledgements with committed lifecycle counts. Divergence or a late lifecycle change fails the run. Unpaid and pre-READY orders fail independently of missing jobs for READY or later orders.
+
+The driver owns the sampler and worker. Its join limit is workload duration plus 30 seconds including setup. Server shutdown allows 12 seconds of grace and a 15-second join. Integration subprocesses have a duration plus 55-second ceiling. Driver and server termination and zero outstanding checkouts are required before schema removal. Errors during observation propagate. Use a resource-only external supervisor to avoid independent queries racing cleanup.
+
+### Interpreting the Phase 6 runs
+
+The eight-permit saturation retest reached all 200 slots with 100 recoverable overflow jobs. The 16-permit experiment increased median HTTP time from 223 to 478 ms and reduced completed requests per second. The default remains eight. Neither run sustained five-second pings.
+
+In the separate 120-second throughput run, 300 orders were paid and 248 reached READY. The first audit recorded 145 deliveries, 69 active assignments and 34 unfinished jobs. The 52 earlier-stage orders had no obligation to have a dispatch job yet. The client acknowledged 144 deliveries. The snapshot was acquired about 99 ms after cutoff, so the exact commit time of the additional delivery relative to the deadline is uncertain. The settled lifecycle counts matched the first audit. The run failed deadline, acknowledgement and drainage checks.
+
+G2 drained all 200 orders in 133.22 s. Eight SSE subscribers observed movement and changing ETA across the streams. The 6.86 s propagation p95 includes waiting for an HTTP permit. The location admission p95 across all G2 pings was 8.48 s. These samples cover different populations. Neither isolates server push latency. The shared process, instrumentation and missed pings limit extrapolation to standalone production throughput, which remains unverified.
+
+## Deployment considerations
 
 Live AI verification remains pending. Consider a versioned location cache only after measuring a bottleneck. Before deployment, prepare private networking, limited database roles, TLS, worker supervision, health checks and recovery tests.

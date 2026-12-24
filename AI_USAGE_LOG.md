@@ -129,3 +129,24 @@ Codex implemented separate PostgreSQL charges for each turn, a shared cooldown, 
 The single full regression run finished with 195 passes and one failure in 70.88 seconds. The existing migration round-trip test expects 14 tables including Alembic. The added table raises the count to 15. That assertion was outside the approved file inventory and was left unchanged. The new isolated upgrade, metadata comparison and downgrade with synthetic business records passed. No persistent migration or image update was performed.
 
 With approval, Codex changed only the expected table count in the schema test from 14 to 15. All 14 previous tables including alembic_version remain expected, with support_provider_attempts added. The isolated round-trip passed in 1.51 seconds, including downgrade, re-upgrade and metadata comparison. The subsequent full suite passed 196 tests in 68.26 seconds with no failures or skips. The public revision remained 0001_identity_core and the pre-existing test schema inventory matched before and after. No additional Gemini requests were made.
+
+## Phase 5 completion and Phase 6A simulator
+
+Following the 196/196 regression checkpoint, the approved PostgreSQL custom archive was created and its listing verified without a restore. Revision `0002_support_provider_attempts` was applied to TomatoLive. The rebuilt image matched all 50 expected files. The API and worker were synchronized and disabled-provider fallback was verified with temporary records. Phase 5 was published at `f974d2fc64a138d8278ae0df11380d6ed6b9aee4`. Live Gemini function calling remains unverified.
+
+Codex added the isolated loopback simulator, seeded workload presets, real dispatch loop, SQL observations and focused tests. The expanded suite passed 15 tests in 98.92 seconds, including small isolated HTTP trials, a deliberate deadline, real offer expiry, offline recovery and SSE updates. The actor, workflow, dispatch and tracking suites passed 80 tests in 52.93 seconds. The G2 preset deadline was subsequently increased to 180 seconds to leave room for the last arrival, polling, expiry and delivery. Its updated preset check passed in 0.79 seconds. The throughput preset retains 120 seconds. These are test durations only. No Phase 6B or competition-sized run was performed.
+
+
+## Phase 6B through 6C.2
+
+The isolated smoke run delivered 30 of 30 orders in 21.4185 seconds. The original 120-second saturation run failed. It recorded 300 creations, 294 applied payment events, 293 webhook acknowledgements, 238 READY orders, 196 assignments and four reservations. The 62 incomplete lifecycles were consistent with upstream backlog. The earlier observer also encountered UndefinedTable during teardown. These measurements do not establish the cause of the location latency or prove throughput at competition scale.
+
+Codex added bounded weighted admission, full-rider discovery suppression, cadence and timing instrumentation, separate payment and job diagnostics, a consistent cutoff audit, post-shutdown reconciliation and guarded teardown. All 15 original simulator cases and 14 new cases passed across two runs. The first stopped after 27 passes and one test-double failure in 98.28 seconds. The fake join did not accept the timeout keyword. After correcting that test double, the timeout and remaining concurrent snapshot checks passed in 2.08 seconds. The existing actor, workflow, dispatch and tracking suites passed 80 tests in 44.49 seconds. Only tiny simulator fixtures ran during this correction. Performance validation and the full saturation retest await approval.
+
+## Phase 6C.3 through 6F
+
+Codex ran the approved isolated workloads and compared the saved reports. After the 20-rider check, full saturation reached 300 READY orders, 200 assignments and 100 recoverable overflow jobs. The 16-permit experiment lowered throughput and increased missed ticks. Eight permits remain the default.
+
+The 120-second throughput run failed deadline and drainage checks. The audit counted 145/300 deliveries, the client acknowledged 144 and 34 jobs remained. G2 delivered 200/200 in 133.22 seconds with zero audited correctness violations. The ignored offer expired, the silent rider recovered after going offline and eight SSE streams ended with delivery. The streams recorded 23 location changes and 15 ETA changes. Both runs missed scheduled five-second pings and G2 tracking p95 reached 6.86 seconds.
+
+For Phase 6F, Codex reviewed the saved evidence, updated documentation and ran the full isolated regression suite once. All 225 collected tests passed in 190.58 seconds with no failures or skips. No benchmark was repeated. Standalone production throughput and live Gemini function calling remain unverified.
