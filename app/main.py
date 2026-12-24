@@ -13,6 +13,7 @@ from app.modules.evaluation.router import router
 from app.modules.orders.router import router as orders
 from app.modules.payments.router import router as payments
 from app.modules.riders.router import router as riders
+from app.modules.support.router import Support, router as support
 from app.modules.tracking.router import router as tracking
 from app.modules.tracking.service import TrackingHub
 
@@ -21,9 +22,12 @@ from app.modules.tracking.service import TrackingHub
 async def lifespan(app: FastAPI):
     async with TrackingHub() as hub:
         app.state.tracking = hub
+        app.state.support = Support()
         try:
             yield
         finally:
+            app.state.support.observations.close()
+            del app.state.support
             del app.state.tracking
     engine.dispose()
 
@@ -36,6 +40,7 @@ app.include_router(payments)
 app.include_router(riders)
 app.include_router(offers)
 app.include_router(tracking)
+app.include_router(support)
 
 
 @app.get("/")

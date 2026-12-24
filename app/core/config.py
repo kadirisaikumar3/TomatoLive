@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,8 +23,19 @@ class Settings(BaseSettings):
 
     payment_webhook_secret: SecretStr | None = None
     dispatch_radius_km: float = Field(default=5.0, gt=0, le=20000, allow_inf_nan=False)
+    support_provider: Literal["disabled", "gemini"] = "disabled"
+    support_gemini_rpm: int = Field(default=12, ge=1, le=12)
+    support_gemini_rpd: int = Field(default=400, ge=1, le=400)
+    support_gemini_model: Literal["gemini-3.1-flash-lite"] | None = None
+    support_gemini_key: SecretStr | None = None
+    support_timeout_seconds: float = Field(default=6, ge=1, le=15, allow_inf_nan=False)
+    support_prep_seconds: int = Field(default=1200, ge=60, le=86400)
+    support_assignment_seconds: int = Field(default=300, ge=60, le=86400)
+    support_pickup_seconds: int = Field(default=600, ge=60, le=86400)
+    support_delivery_seconds: int = Field(default=1800, ge=60, le=86400)
 
-    @field_validator("jwt_secret_key", "payment_webhook_secret", mode="before")
+    @field_validator("jwt_secret_key", "payment_webhook_secret", "support_gemini_key",
+                     "support_gemini_model", mode="before")
     @classmethod
     def empty_key(cls, value):
         return None if value == "" else value
@@ -38,6 +50,17 @@ class Settings(BaseSettings):
             raise ValueError("Replace the example password")
         if self.enable_eval_endpoints and not self.jwt_secret_key:
             raise ValueError("Evaluation requires a JWT signing key")
+        if self.support_provider == "disabled" and self.support_gemini_key:
+            raise ValueError("Remove the provider key when support is disabled")
+        if self.support_provider == "gemini":
+            if not self.support_gemini_model or not self.support_gemini_key:
+                raise ValueError("Gemini support needs a model and independent API key")
+            key = self.support_gemini_key.get_secret_value()
+            if (not 16 <= len(key) <= 256 or not key.isascii() or not key.isprintable()
+                    or " " in key or key.lower().startswith(("replace", "your_"))
+                    or self.support_gemini_key in (self.jwt_secret_key, self.postgres_password,
+                                                   self.payment_webhook_secret)):
+                raise ValueError("Invalid or reused Gemini key")
         if self.payment_webhook_secret:
             secret = self.payment_webhook_secret.get_secret_value()
             if (len(secret.strip()) < 16 or secret.startswith("replace_")

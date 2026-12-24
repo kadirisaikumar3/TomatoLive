@@ -1,8 +1,8 @@
 # TomatoLive
 
-India AI Open Round 2 backend. Phase 4 adds customer order tracking and measured-speed travel estimates to the FastAPI order, payment, dispatch and location APIs.
+India AI Open Round 2 backend. Phase 5 adds order support to the FastAPI order, payment, dispatch, tracking and location APIs.
 
-READY creates a durable job. A separate process handles selection and expiry. AI support and deployment remain pending. No Redis or AI key is required.
+READY creates a durable job. A separate process handles selection and expiry. Support works with a clearly marked local fallback by default. Gemini tool calling requires separate configuration. Deployment remains pending.
 
 ## Windows PowerShell
 
@@ -122,7 +122,7 @@ Send `X-Signature: t=<unix seconds>,v1=<hex digest>`. Compute HMAC-SHA256 with t
 
 ## Phase 3 dispatch
 
-Run a matching API and worker against the same dedicated TomatoLive database at revision `0001_identity_core`. Compose uses one `tomatolive-worker` running the API image with `python -m app.modules.dispatch.worker`. Starting a worker processes real queued jobs. Use isolated test schemas for verification.
+Run a matching API and worker against the same dedicated TomatoLive database at the matching schema revision. Phase 5 quota accounting requires `0002_support_provider_attempts`. Compose uses one `tomatolive-worker` running the API image with `python -m app.modules.dispatch.worker`. Starting a worker processes real queued jobs. Use isolated test schemas for verification.
 
 The worker publishes no ports. Compose gives it only database settings, `DISPATCH_RADIUS_KM` and `DISPATCH_HEARTBEAT_PATH`. Every successful iteration, including an idle database poll, atomically replaces a monotonic timestamp on private tmpfs. The probe runs every five seconds and rejects missing, invalid, future or 15-second-old timestamps. Docker marks the worker unhealthy after three consecutive failed checks outside startup. The `unless-stopped` policy restarts an exited worker. An unhealthy process that stays running needs monitoring and intervention.
 
@@ -208,6 +208,78 @@ These optional process environment variables are read at application startup. Th
 | `TRACKING_SEND_SECONDS` | 10 | 1 to 30 |
 
 A subscription counts during admission. Each reader has one pending state. Reconnect after normal stream rotation. Token expiry or a detected loss of access stops delivery. Revocation detection depends on successful polling. Frames already handed to the network cannot be recalled.
+
+## Phase 5 customer support
+
+Send `POST /api/support/ask` with `Authorization: Bearer <customer-jwt>` and JSON. The endpoint is the supplied M7 route. The JSON fields below are project choices because the repository contains no more specific official schema. The earlier Phase 5 image serves this route. The new quota controls require a separately approved migration and image update.
+
+```json
+{
+  "order_id": "0e201757-092c-4c26-a15d-64195149d071",
+  "question": "Why is my order late?"
+}
+```
+
+Use exactly those two fields, an owned order UUID and a question of 1 to 500 characters after trimming. Duplicate keys and invalid bodies return 422. The body limit is 4096 bytes (413). Missing or invalid authentication returns 401 with signing configured, wrong roles return 403, and foreign or missing orders share 404. Authentication configuration and database failures return 503. The normal error envelope includes the request ID.
+
+An illustrative HTTP 200 fallback for an order ready for six minutes with a recorded unsuccessful dispatch attempt follows.
+
+```json
+{
+  "answer": "Your order is ready for pickup. The order became ready and is still awaiting a rider. This stage has lasted 360 seconds, reaching the 300-second review threshold. The last assignment attempt found no eligible rider slot.",
+  "source": "fallback",
+  "fallback_reason": "disabled",
+  "facts": {
+    "as_of": "2026-12-24T10:06:00Z",
+    "status": "READY",
+    "assigned": false,
+    "location": "not_applicable",
+    "eta_seconds": null,
+    "eta_reason": "unassigned",
+    "delay": {
+      "classification": "assignment",
+      "stage": "assignment",
+      "elapsed_seconds": 360,
+      "threshold_seconds": 300,
+      "dispatch_pending": true,
+      "last_attempt_no_slot": true
+    }
+  }
+}
+```
+
+For “What is my order status?” a successful Gemini selection of the status tool for this order yields “Your order is ready for pickup.” The response has `source=gemini_tools` and a null `fallback_reason`. Gemini chooses tools and orders verified explanations. The server supplies the wording and current facts. No free-form model text is displayed.
+
+All successes use `Cache-Control: no-store`. Location is `fresh`, `stale`, `unavailable` or `not_applicable`. A missing ETA uses the tracking reasons documented above. The delay object describes the current stage only. Classification is `preparation`, `assignment`, `pickup`, `delivery`, `no_confirmed_delay` or `insufficient_evidence`. These are operational review indicators, not promises about delivery or refunds.
+
+The optional provider can fall back to a focused answer using the authenticated backend snapshot. Unrelated or unrecognized questions prompt clarification. `fallback_reason` can be `disabled`, `unsupported_question`, `busy`, `budget`, `timeout`, `rate_limited`, `provider_error`, `invalid_response`, `tool_limit` or `incomplete_answer`. Authentication and database failures never fall back to cached customer answers.
+
+For “Has the restaurant started preparing my food?” acceptance alone cannot establish when cooking started. For “Why isn't my rider moving?” support reports assignment and location freshness. It cannot establish a cause of stopped movement from a stale ping. The English filter handles common contractions and selected misspellings but can lose unfamiliar wording.
+
+### Support configuration
+
+| API-only setting | Default | Meaning |
+| --- | --- | --- |
+| `SUPPORT_PROVIDER` | `disabled` | Explicitly opt into `gemini` only with approval. |
+| `SUPPORT_GEMINI_MODEL` | unset | The verified allowlist contains `gemini-3.1-flash-lite`. |
+| `SUPPORT_GEMINI_KEY` | unset | Dedicated private Gemini API credential. |
+| `SUPPORT_GEMINI_RPM` | 12 | Individual requests in the preceding 60 seconds, range 1-12. |
+| `SUPPORT_GEMINI_RPD` | 400 | Individual requests per assumed Pacific quota day, range 1-400. |
+| `SUPPORT_TIMEOUT_SECONDS` | 6 | Shared deadline for both provider calls and the intervening tool read, 1 to 15 seconds. |
+| `SUPPORT_PREP_SECONDS` | 1200 | Time since restaurant acceptance. |
+| `SUPPORT_ASSIGNMENT_SECONDS` | 300 | Time ready with pending dispatch and no assignment. |
+| `SUPPORT_PICKUP_SECONDS` | 600 | Time since assignment while ready. |
+| `SUPPORT_DELIVERY_SECONDS` | 1800 | Time since pickup. |
+
+Each stage limit accepts 60 to 86400 seconds. Thresholds are engineering assumptions. Compose forwards these settings only to the API. Leave the key unset while disabled. Supply a separate credential through an API-only runtime secret or process environment. For host development, avoid a shared environment file that would expose it to worker processes. Never commit secrets, print resolved Compose configuration or put keys in URLs. Container-inspection rights can expose environment values.
+
+The process permits four concurrent exchanges, 30 starts per rolling minute and 15 starts per customer. Each of the two possible turns also needs a separate committed PostgreSQL charge. The shared six-second timeout includes accounting. Failed attempts remain charged. Disabled support uses local facts without contacting Gemini or writing charges.
+
+Budget exhaustion (`budget`), unavailable accounting (`accounting_unavailable`) and shared HTTP 429 cooldowns (`rate_limited`) return deterministic fallback when authorized facts are available. There are no automatic retries. Pacific midnight is an unconfirmed policy assumption. These controls cover requests from this database only. They cannot enforce provider-wide tokens, costs or usage from other keys.
+
+The pre-quota checkpoint passed 179 tests, matched 47 runtime files and passed eight HTTP fallback checks. Two live attempts were unsuccessful. The second confirmed timeout fallback. Credential-free GETs returned HTTP 403 in both clients. Live Gemini function calling remains unverified. The updated quota implementation passed all 196 regression tests in 68.26 seconds with simulated provider responses and isolated PostgreSQL schemas. Persistent migration and image synchronization remain pending.
+
+See [support architecture](ARCHITECTURE.md#phase-5-support) for tool boundaries and [validation status](ROADMAP.md#phase-5-evidence) for the distinction between mocked tests and live verification.
 
 ## Environment
 

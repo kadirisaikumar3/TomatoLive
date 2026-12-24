@@ -13,7 +13,7 @@ from app.core.config import Settings
 
 
 @contextmanager
-def isolated_database():
+def isolated_database(revision="head"):
     if any(os.getenv(k) for k in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS")):
         pytest.fail("Remove libpq connection overrides before testing")
     values = dotenv_values(".env", interpolate=False)
@@ -44,7 +44,7 @@ def isolated_database():
                     pytest.fail("Test schema is not isolated")
                 config = Config("alembic.ini")
                 config.attributes["connection"] = connection
-                command.upgrade(config, "head")
+                command.upgrade(config, revision)
                 yield connection, config
             finally:
                 transaction.rollback()

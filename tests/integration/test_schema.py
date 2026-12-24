@@ -30,7 +30,7 @@ def test_migration_roundtrip(migrated):
     connection, config = migrated
     with connection.begin_nested() as scope:
         expected = set(Base.metadata.tables) | {"alembic_version"}
-        assert len(expected) == 14
+        assert len(expected) == 15
         assert set(inspect(connection).get_table_names()) == expected
         command.downgrade(config, "base")
         assert inspect(connection).get_table_names() == ["alembic_version"]

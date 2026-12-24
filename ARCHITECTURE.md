@@ -1,6 +1,6 @@
 # TomatoLive architecture
 
-## Phase 4 boundary
+## Phase 5 boundary
 
 Solid links describe implemented components. Dashed links show planned work.
 
@@ -28,7 +28,10 @@ flowchart LR
     Offers --> Sessions
     Auth --> Tracking[Customer SSE and travel estimates]
     Tracking --> Sessions
-    API -.-> Support[Grounded support]
+    Auth --> Support[Owner-only order support]
+    Support --> Sessions
+    Support --> Tracking
+    Support -.-> Gemini[Optional Gemini tool calling]
 ```
 
 One API worker runs synchronous handlers in the FastAPI thread pool. Each request gets a short-lived session. The pool allows three persistent connections and one overflow. Local PostgreSQL is restricted to 127.0.0.1 port 5433 or tomatolive-db port 5432 in Compose. Readiness checks connectivity only. Schema checks belong in migration verification.
@@ -140,8 +143,51 @@ Both timestamps must be within the past 60 seconds. An observation can lead rece
 
 Use the rider-to-restaurant plus restaurant-to-destination distance before pickup and rider-to-destination distance after pickup. Divide by unrounded measured speed and round remaining seconds upward. Report speed to three decimal places. A location can be fresh by receipt while its observation is unsuitable for ETA. Missing destination, insufficient observations and unreliable motion give explicit reasons. Straight-line displacement can understate road distance and speed along a curved path. GPS jitter can distort speed, and the estimate assumes constant future speed without preparation, traffic or multi-order delays. Polling may skip pings. There is no persistent location history.
 
+## Phase 5 support
+
+The [support endpoint](README.md#phase-5-customer-support) reads a bounded JSON body, checks the same JWT and active customer role as the order API and filters an order projection by authenticated owner and requested UUID. The support projection adds order update time, active assignment time, dispatch state and a boolean comparison against the exact no-slot retry code. Ordinary tracking reads retain their existing projection. Payment details, offer history, free-form dispatch errors and other orders are outside the tool interface.
+
+The database read runs in a worker thread under a three-second local statement timeout. Its transaction ends before network I/O. The route verifies JWT expiry, activity, role and ownership before the provider exchange, before releasing any tool results and again before rendering the final answer. A changed order is rendered from the latest snapshot. An authorization failure discards the plan. Support returns only the requesting customer's classification. There is no cross-order support dashboard or additional role privilege.
+
+### Delay evidence
+
+PostgreSQL statement time is the reference. Order creation initializes `updated_at`, and the lifecycle transition code resets it when status changes. The reader uses that timestamp for ACCEPTED, READY before assignment, and PICKED_UP. Accepting an offer leaves the order READY, so the pickup clock starts at the active assignment's `assigned_at`. READY without an assignment requires dispatch state QUEUED, CLAIMED, WAITING_OFFER or RETRY. Only a RETRY with the stored NO_ELIGIBLE_SLOT marker supports a statement about the last attempt. It cannot establish current rider availability or a particular cause such as traffic.
+
+At or above the configured elapsed-time threshold the response marks the stage for review. Below it the response reports no confirmed delay. PLACED, incomplete dispatch evidence, inconsistent stage evidence or missing/future timing inputs yield insufficient evidence. Terminal orders have no active delay. The code does not infer prior delays or claim a service-level violation. Location freshness is an independent receipt-time signal. A stale ping alone cannot prove that a rider stopped moving.
+
+The support process copies compatible Phase 4 motion samples from active or recently disconnected tracking state without registering an SSE subscriber or mutating the tracker’s samples. It can also learn from successive support reads of different stored pings. The separate support cache is keyed by customer, order and assignment, holds up to 300 entries of at most 16 samples each and expires idle entries after 60 seconds. It creates no background location sampling. Freshness and movement checks still run on every read. A cold process with one usable point has no speed estimate. Restart clears both caches. Travel estimates retain all straight-line limitations above.
+
+### Gemini boundary
+
+The adapter uses Python asyncio TLS and the existing h11 dependency for HTTP/1.1 framing. Only the fixed Google host receives the API key in the x-goog-api-key header. The adapter uses the [generateContent endpoint](https://ai.google.dev/api/generate-content) and the [documented function-calling protocol](https://ai.google.dev/gemini-api/docs/function-calling). Google's [Gemini 3.1 Flash-Lite model page](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) lists a stable model and function calling. Recheck the [model lifecycle](https://ai.google.dev/gemini-api/docs/deprecations) before enabling it. No account access or provider quota has been verified.
+
+Only recognized English order vocabulary is passed to Gemini. Raw messages, numbers, arbitrary identifiers, email addresses, tokens, coordinates and database rows are not sent. This filter can lose nuance, especially for other languages. The model can influence selection and ordering of approved sentences. It cannot supply factual values or invoke a business operation. Injection attempts that survive filtering have the same narrow capabilities.
+
+| Zero-argument tool | Permitted result |
+| --- | --- |
+| `get_status` | Status and matching sentence |
+| `get_rider` | Assignment and freshness category with explanation |
+| `get_eta` | Measured travel seconds or reason and explanation |
+| `get_delay` | Stage, elapsed seconds, threshold and dispatch evidence with explanation |
+
+The first turn uses ANY mode and zero-argument declarations with the optional parameters schema omitted. Validate one to four distinct calls, empty or omitted arguments and unique optional call IDs. Follow Google's [thought signature rules](https://cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures). Require a nonempty signature on the first call. Preserve all original function parts in one model turn, then return one user turn containing all matching function responses in order, echoing supplied IDs. Mixed prose and calls are deliberately unsupported.
+
+The second turn disables calls and requests a JSON schema limited to topics justified by returned tools. Combining [structured outputs and tools](https://ai.google.dev/gemini-api/docs/structured-output#tools) requires live compatibility testing. The model can distinguish kitchen activity, pickup, delivery and cancellation using status, or assignment and movement using rider facts. The server checks the plan for missing explicit topics and excessive breadth. Free text, blocked content, malformed or duplicate calls, unexpected arguments and non-STOP completions fall back locally. No tool permits generic database, network or command execution. Local answers use the same verified wording. Unrecognized questions request clarification. The vocabulary filter preserves selected negation, timing and uncertainty terms and corrects a few common typos. It cannot resolve every paraphrase.
+
+Each exchange uses at most two HTTPS calls, minimal thinking, 512 output tokens per call, 32 KiB per provider request or response and a 512-character final plan. Reject redirects and compressed bodies, bound chunked reads and never retry automatically. The process allows four concurrent exchanges, 30 starts per rolling minute overall and 15 per customer. These per-process controls supplement a shared database limit.
+
+### Provider request accounting
+
+Before opening each TLS connection, the API runs a short independent session in a thread. A transaction-scoped advisory lock serializes all charges and 429 cooldown updates for this database. A fresh READ COMMITTED statement after the lock reads PostgreSQL wall time. Admission counts timestamps strictly newer than 60 seconds ago and timestamps at or after local midnight in `America/Los_Angeles`. This day boundary is an unverified provider-policy assumption. PostgreSQL accounts for 23- and 25-hour days.
+
+Default ceilings are 12 requests per rolling minute and 400 per day. Each admission prunes at most 16 rows older than 48 hours without active cooldowns, inserts one charge and commits before network activity. A crash or cancellation may conservatively consume a charge without sending. No request session is committed by accounting. Pool wait, SQL, both turns and tool execution share the six-second deadline. PostgreSQL lock and statement timeouts are 750 ms and one second respectively. A cancelled thread may finish its own transaction, but cannot send a provider request.
+
+HTTP 429 records a cooldown on the charge using the greater deadline. Admission checks the maximum across all rows. Retry-After is capped at one day with a 60-second default. Already admitted requests can finish. An accounting outage can prevent recording a new cooldown. Failed admissions produce local answers only after authorization. Only allowlisted numeric token counts are logged. They do not enforce token quotas or observe other clients in the same provider project.
+
+One six-second deadline covers both model turns and the intervening tool lookup. Initial and final database reads are separate. Network cancellation aborts the transport and releases capacity in a finally block. A cancelled database read still drains its worker before releasing the session. Latency suitability requires live measurement. The adapter does not log prompts, responses, keys or provider errors. Sixteen fixed locks serialize same-order observation updates without holding a lock across network I/O. A change in customer or assignment, including terminal release, drops old support samples on the next read.
+
 ## Later phases
 
 At capacity two, 100 riders have at most 200 simultaneous reservations and assignments combined. The 300-order benchmark must check overflow, capacity release, reassignment latency and zero duplicate assignments. The small concurrency smoke test only exercises local correctness.
 
-AI support remains planned. Render AI statements from validated backend facts. Consider a versioned location cache only after measuring a bottleneck. Before deployment, prepare private networking, limited database roles, TLS, worker supervision, health checks and recovery tests.
+Live AI verification remains pending. Consider a versioned location cache only after measuring a bottleneck. Before deployment, prepare private networking, limited database roles, TLS, worker supervision, health checks and recovery tests.

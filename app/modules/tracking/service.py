@@ -16,7 +16,7 @@ from app.core.db import SessionFactory
 from app.core.errors import APIError
 from app.modules.auth.models import Role, User
 from app.modules.auth.security import active_user, verified_claims
-from app.modules.dispatch.models import Assignment
+from app.modules.dispatch.models import Assignment, DispatchJob
 from app.modules.orders.models import Order
 from app.modules.riders.models import OFFLINE, Restaurant, Rider, RiderLocation
 from app.modules.tracking.eta import Motion, Sample, estimate, valid_point
@@ -54,7 +54,7 @@ async def run_db(fn, *args):
         raise
 
 
-def read_orders(db, ids, owner=None):
+def read_orders(db, ids, owner=None, *, support=False):
     rider_user = aliased(User)
     query = (
         select(Order.id, Order.customer_id, Order.status, Order.version,
@@ -75,6 +75,12 @@ def read_orders(db, ids, owner=None):
     )
     if owner is not None:
         query = query.where(Order.customer_id == owner)
+    if support:
+        query = query.outerjoin(DispatchJob, DispatchJob.order_id == Order.id).add_columns(
+            Order.created_at, Order.updated_at, Assignment.assigned_at,
+            DispatchJob.state.label("dispatch_state"),
+            (DispatchJob.last_error == "NO_ELIGIBLE_SLOT").label("no_slot"),
+        )
     return {row.id: row for row in db.execute(query)}
 
 
