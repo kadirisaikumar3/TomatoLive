@@ -158,3 +158,7 @@ Codex prepared the Docker port and heartbeat settings, private PostgreSQL valida
 Codex ran two bounded [cloud checks](DEPLOYMENT.md#cloud-verification) with synthetic data. Phase 7C exercised payment replay protection, background dispatch, authenticated tracking, changing ETA and delivery. Phase 7D verified grounded fallback answers, repeatable ETA, a no-delay classification and rejection of another customer. Both orders reached delivery. Neither check called Gemini or established production throughput.
 
 For Phase 8A, Codex compared the official brief with the implementation and saved evidence, verified public GitHub metadata and prepared the submission checklist and description. The review retained the failed throughput result, cadence and latency limitations, unverified live tool calling and the January hosting risk. No workloads or provider requests were repeated.
+
+## Final live Gemini verification
+
+Codex sent one synthetic rider assignment question to the public support endpoint. The [verified exchange](DEPLOYMENT.md#live-gemini-verification) used two provider requests and executed `get_rider`. HTTP 200 arrived in 1,362 ms with `source=gemini_tools` and `fallback_reason=null`. The answer matched the placed order with no assigned rider. Codex cancelled the unpaid order. This single workflow does not establish broader provider reliability. The subsequent documentation review used the recorded result without additional provider calls.

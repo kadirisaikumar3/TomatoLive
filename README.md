@@ -11,13 +11,19 @@ FastAPI serves HTTPS and SSE. PostgreSQL stores orders, payments, rider location
 1. Use synthetic data only. On the public evaluation deployment, call `POST /api/eval/actors` without authentication using the example below. Use each returned actor's JWT for its own actions.
 2. Create a customer order with a unique `Idempotency-Key` and a delivery location. Sign the [payment webhook](#payment-provider) with the organizer's test secret. The restaurant can then set ACCEPTED and READY.
 3. Send rider pings every five seconds, poll offers and accept the matching offer. Subscribe to the order's SSE stream as its customer. Move the rider between pings to obtain a measured ETA. The assigned rider sets PICKED_UP and DELIVERED.
-4. Ask about the order as its customer through `POST /api/support/ask`. **Gemini is disabled.** The deployed API returns verified deterministic answers from order facts. Live Gemini tool calling remains unverified.
+4. Ask about the order as its customer through `POST /api/support/ask`. Check `source` to distinguish live Gemini tool use (`gemini_tools`) from deterministic support (`fallback`). Both use verified order facts.
 
 ```json
 {"riders":1,"restaurants":1,"customers":1,"near":{"lat":12.9716,"lng":77.5946},"rider_capacity":2}
 ```
 
 The [Railway smoke checks](DEPLOYMENT.md#cloud-verification) exercised individual orders. The [local throughput run](#local-benchmark-results) missed its deadline and the simulator missed five-second pings. Standalone production throughput remains unverified.
+
+## Competition requirements
+
+- M1-M6 cover [authentication](#evaluation-actors-and-authentication), [orders and rider locations](#orders-and-rider-locations), [payment verification](#payment-provider), [dispatch and offer acceptance](#dispatch-and-rider-offers) and [live tracking](#customer-tracking-and-eta).
+- M7 covers [order support](#phase-5-customer-support). One live Gemini rider assignment query passed. Broader provider reliability remains unverified.
+- See the [submission checklist](ROADMAP.md#submission-checklist) for G1 concurrency coverage, the [G2 simulator](#phase-6-isolated-dispatch-simulator), performance limits and open eligibility and hosting checks.
 
 ## Windows PowerShell
 
@@ -266,7 +272,7 @@ An illustrative HTTP 200 fallback for an order ready for six minutes with a reco
 }
 ```
 
-In mocked provider tests, successful tool selection returns `source=gemini_tools` and a null `fallback_reason`. The server supplies the wording and current facts. No free-form model text is displayed. The public deployment uses `source=fallback`.
+In the [live Railway check](DEPLOYMENT.md#live-gemini-verification), Gemini selected `get_rider` and the server executed it against the customer's order. The endpoint returned HTTP 200 in 1,362 ms after two provider requests, with `source=gemini_tools` and `fallback_reason=null`. The answer correctly reported a placed order with no rider assigned. The server supplies the wording and current facts.
 
 All successes use `Cache-Control: no-store`. Location is `fresh`, `stale`, `unavailable` or `not_applicable`. A missing ETA uses the tracking reasons documented above. The delay object describes the current stage only. Classification is `preparation`, `assignment`, `pickup`, `delivery`, `no_confirmed_delay` or `insufficient_evidence`. These are operational review indicators, not promises about delivery or refunds.
 
@@ -295,7 +301,7 @@ The process permits four concurrent exchanges, 30 starts per rolling minute and 
 
 Budget exhaustion (`budget`), unavailable accounting (`accounting_unavailable`) and shared HTTP 429 cooldowns (`rate_limited`) return deterministic fallback when authorized facts are available. There are no automatic retries. Pacific midnight is an unconfirmed policy assumption. These controls cover requests from this database only. They cannot enforce provider-wide tokens, costs or usage from other keys.
 
-The pre-quota checkpoint passed 179 tests, matched 47 runtime files and passed eight HTTP fallback checks. Two live attempts were unsuccessful. The second confirmed timeout fallback. Credential-free GETs returned HTTP 403 in both clients. Live Gemini function calling remains unverified. The updated quota implementation passed all 196 regression tests in 68.26 seconds with simulated provider responses and isolated PostgreSQL schemas. The pre-migration backup passed archive listing verification. Revision `0002_support_provider_attempts` was applied locally, all 50 runtime files matched, and the API and worker were synchronized. Phase 5 was published at `f974d2f`.
+The pre-quota checkpoint passed 179 tests, matched 47 runtime files and passed eight HTTP fallback checks. Two live attempts were unsuccessful. The second confirmed timeout fallback. Credential-free GETs returned HTTP 403 in both clients. These earlier attempts did not verify live function calling. The updated quota implementation passed all 196 regression tests in 68.26 seconds with simulated provider responses and isolated PostgreSQL schemas. The pre-migration backup passed archive listing verification. Revision `0002_support_provider_attempts` was applied locally, all 50 runtime files matched, and the API and worker were synchronized. Phase 5 was published at `f974d2f`.
 
 See [support architecture](ARCHITECTURE.md#phase-5-support) for tool boundaries and [validation status](ROADMAP.md#phase-5-evidence) for the distinction between mocked tests and live verification.
 

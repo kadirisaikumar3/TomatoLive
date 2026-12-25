@@ -4,10 +4,18 @@ Railway hosts the [public API](https://tomatolive-api-production.up.railway.app)
 
 ## Cloud verification
 
-Two separate single-order smoke checks exercised the public HTTPS API. They do not measure standalone production throughput or guarantee future uptime.
+Three separate single-order smoke checks exercised the public HTTPS API. They do not measure standalone production throughput or guarantee future uptime.
 
 - **Phase 7C.** Health, readiness, OpenAPI and actor creation returned 200. Order creation and its idempotent replay returned the same order with 201. The signed payment returned 200 and replay returned 409. Missing authentication returned 401 and another customer's order lookup returned 404. The restaurant accepted the order and marked it READY. The first poll saw the worker's offer 260 ms after the READY response, including network time. The rider accepted and picked up the order. Authenticated SSE showed movement, measured ETA changing from 205 to 170 seconds, then a DELIVERED terminal frame with location and ETA cleared.
-- **Phase 7D.** With `SUPPORT_PROVIDER=disabled`, customer questions returned 200 with `source=fallback` and `fallback_reason=disabled`. Answers matched PICKED_UP, an assigned rider with a fresh location, and a measured ETA of 170 seconds verified independently and repeated unchanged. The short delivery stage correctly returned `no_confirmed_delay`. Cross-customer support access returned 404. The order was delivered. Positive delay classification was not exercised in the cloud. No Gemini request was made during either check. Live tool calling remains unverified.
+- **Phase 7D.** With `SUPPORT_PROVIDER=disabled`, customer questions returned 200 with `source=fallback` and `fallback_reason=disabled`. Answers matched PICKED_UP, an assigned rider with a fresh location, and a measured ETA of 170 seconds verified independently and repeated unchanged. The short delivery stage correctly returned `no_confirmed_delay`. Cross-customer support access returned 404. The order was delivered. Positive delay classification was not exercised in the cloud. Neither Phase 7C nor Phase 7D called Gemini.
+
+### Live Gemini verification
+
+With `gemini-3.1-flash-lite` configured, `/health`, `/ready`, `/docs` and `/openapi.json` returned HTTP 200. A synthetic customer asked “Is a rider assigned?” through `POST /api/support/ask`. The endpoint returned HTTP 200 in **1,362 ms** end to end, with `source=gemini_tools` and `fallback_reason=null`.
+
+The validated exchange used two provider requests. Gemini selected `get_rider`, the server executed it on the authorized snapshot, and Gemini returned a response plan using the tool result. The server answered “Your order has been placed. No rider is currently assigned.” This matched the independently checked PLACED order and its unassigned state. The unpaid order was then cancelled.
+
+This verifies one live rider assignment workflow. Broader provider reliability and typical latency remain unverified.
 
 ## Railway dashboard sequence for a new environment
 
@@ -39,7 +47,7 @@ Railway mode requires encrypted PostgreSQL transport (`sslmode=require`). This a
 - Railway supplies `PORT`. The image runs `exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"` through a shell. Keep one Uvicorn process. Local Compose still uses 8000.
 - Generate `JWT_SECRET_KEY` once in a password manager from at least 32 random bytes. Store it privately in the API service and retain it across deployments and host changes. Never put secrets in Git, image layers, commands or logs. Keep `JWT_ISSUER=tomatolive`, `JWT_AUDIENCE=tomatolive-api` and `JWT_ACCESS_TTL_SECONDS=86400` stable.
 - Set `ENABLE_EVAL_ENDPOINTS=true` only in this evaluation environment. Set `PAYMENT_WEBHOOK_SECRET` privately to the exact evaluator test value from the official brief. Check both before opening access. Use a distinct JWT key. Keep the actor hook available throughout evaluation.
-- Set `SUPPORT_PROVIDER=disabled`. Leave `SUPPORT_GEMINI_KEY` and `SUPPORT_GEMINI_MODEL` unset. Deterministic support uses authorized order facts. Live Gemini function calling remains pending. Retain `SUPPORT_GEMINI_RPM=12`, `SUPPORT_GEMINI_RPD=400` and `SUPPORT_TIMEOUT_SECONDS=6`. PostgreSQL quota accounting, shared cooldown and fallback remain in place for any separately approved activation.
+- For deterministic support, set `SUPPORT_PROVIDER=disabled` and leave `SUPPORT_GEMINI_KEY` and `SUPPORT_GEMINI_MODEL` unset. For live tool calling, use `SUPPORT_PROVIDER=gemini`, `SUPPORT_GEMINI_MODEL=gemini-3.1-flash-lite` and a private `SUPPORT_GEMINI_KEY`. Retain `SUPPORT_GEMINI_RPM=12`, `SUPPORT_GEMINI_RPD=400` and `SUPPORT_TIMEOUT_SECONDS=6`. PostgreSQL quota accounting, shared cooldown and fallback apply to live support.
 
 **Worker only**
 

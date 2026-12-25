@@ -19,16 +19,22 @@ Prioritize mandatory scoring categories. No bonus features are claimed. The depl
 - [x] M1, M2 and M6 implemented. JWT roles, validation, consistent errors, lifecycle rules, idempotency and payment verification have automated coverage. [Cloud checks](DEPLOYMENT.md#cloud-verification) exercised the paid order path, replay protection and ownership rejection.
 - [x] M3–M5 implemented. PostgreSQL stores current locations and dispatch jobs. A separate worker manages offers and capacity. Customer SSE showed moving locations and changing ETA. G1 race tests and the G2 simulator are included.
 - [ ] Disclose the [benchmark limitations](README.md#local-benchmark-results). The 300-order run missed the deadline and failed to drain. Five-second location cadence and tracking latency targets were missed at scale. Standalone production throughput remains unverified.
-- [ ] M7 remains partial. Deployed deterministic support and delay facts are verified. Gemini is disabled and live tool calling remains unverified. Do not claim live AI answers.
+- [x] M7 evidence includes deterministic status and delay answers and [one live Gemini rider assignment query](DEPLOYMENT.md#live-gemini-verification). Broader provider reliability, positive delay classification in the cloud and official evaluator compatibility remain unverified. Do not claim live AI answers.
 - [ ] Compare the official unlock time with GitHub creation on December 23, 2026 at 21:51 IST. The repository must have been created after unlock.
 - [ ] Confirm [hosting continuity](DEPLOYMENT.md#availability-through-january-31-2027), including credits, worker supervision and backups.
-- [ ] Publish reviewed documentation, check the public links and submit before the portal deadline. Prepare to explain slot locking, late acceptance and location write costs.
+- [ ] Publish the Gemini documentation update, check the public links and submit before the portal deadline. Prepare to explain slot locking, late acceptance and location write costs.
 
-## Three-line submission description
+## Submission details
 
-TomatoLive is a FastAPI and PostgreSQL backend for paid orders, rider dispatch and live customer tracking.<br>
-A dedicated worker offers orders to nearby riders and reserves capacity while customers receive SSE updates and measured ETAs.<br>
-Order support uses verified backend facts with deterministic fallback. Gemini is disabled and live tool calling remains unverified.
+- Project name — TomatoLive
+- GitHub repository — <https://github.com/kadirisaikumar3/TomatoLive>
+- Live application — <https://tomatolive-api-production.up.railway.app>
+
+### Three-line submission description
+
+TomatoLive tracks orders from signed payment to delivery using FastAPI and PostgreSQL.<br>
+A dedicated worker reserves rider capacity while customers follow live locations and changing ETAs over SSE.<br>
+Gemini calls read-only tools to answer order questions, with deterministic fallback grounded in the same verified facts.
 
 ## Phase 3 evidence
 
@@ -60,11 +66,11 @@ The supplied M7 scope includes customer status and delay answers, actual functio
 
 The complete local regression suite passed 170 tests in 77.77 seconds. The 21 added cases cover authentication and authorization, tool exchange with mocked HTTPS, adversarial arguments and text, response validation, request limits, timeouts and concurrency, status changes, dispatch evidence, stage boundaries, ETA reuse and unavailable facts. PostgreSQL fixtures verified removal of their isolated schemas. Compose configuration validation passed. At that checkpoint the containers still used Phase 4.
 
-The focused review suite passed 179 tests in 54.59 seconds, including 30 support cases. Coverage includes parallel calls with a single first-part signature, malformed and blocked responses, redirected or compressed HTTP, stalled reads, cancellation, authorization changes, timing inconsistencies, cache isolation and question-specific answers. Simulated responses verify the exchange logic. Live model behavior, account access and evaluator compatibility remain unverified.
+The focused review suite passed 179 tests in 54.59 seconds, including 30 support cases. Coverage includes parallel calls with a single first-part signature, malformed and blocked responses, redirected or compressed HTTP, stalled reads, cancellation, authorization changes, timing inconsistencies, cache isolation and question-specific answers. Simulated responses verify the exchange logic. These simulations did not verify live model behavior, account access or evaluator compatibility.
 
 ### Phase 5 synchronization and deferred provider verification
 
-After the 179-test checkpoint, 47/47 runtime files matched and eight HTTP fallback checks passed. Two authorized attempts produced no HTTP status. The second timed out waiting for headers and the support endpoint returned HTTP 200 with deterministic fallback. Two credential-free clients received HTTP 403. Live Gemini function calling remains unverified. Preserve the remaining two attempts and the separate local accounting journal. The previous harness pins the earlier adapter and needs review before reuse.
+After the 179-test checkpoint, 47/47 runtime files matched and eight HTTP fallback checks passed. Two authorized attempts produced no HTTP status. The second timed out waiting for headers and the support endpoint returned HTTP 200 with deterministic fallback. Two credential-free clients received HTTP 403. Live function calling was still unverified at this checkpoint. Two attempts remained in the separate local accounting journal. The previous harness pins the earlier adapter and needs review before reuse.
 
 Phase 5 was published at `f974d2f`. The binary backup passed archive listing verification. The persistent database reached `0002_support_provider_attempts`, all 50 runtime files matched and the API and worker synchronized.
 
@@ -80,5 +86,5 @@ Quota finalization passed 47 focused checks in 25.86 seconds. The full suite rec
 - 6D failed the 120-second deadline and drainage checks. The cutoff snapshot showed 145/300 delivered and 34 outstanding jobs. The driver missed 50.5% of location ticks.
 - 6E delivered 200/200 in 133.22 seconds with zero audited correctness violations. Offer expiry, offline recovery, SSE and dynamic ETA were observed. Missed ticks reached 27.9% and tracking p95 was 6.86 seconds.
 - 6F regression passed all 225 tests in 190.58 seconds. The regression suite uses small fixtures. The Phase 6D deadline failure remains open.
-- All planned local workloads are complete. Standalone production throughput and live Gemini function calling remain unverified. See [local benchmark results](README.md#local-benchmark-results).
-- Deployment and single-order cloud checks followed in Phase 7. Live Gemini activation and production optimization remain separate decisions.
+- All planned local workloads are complete. Standalone production throughput remains unverified. See [local benchmark results](README.md#local-benchmark-results).
+- Deployment and single-order cloud checks followed in Phase 7. A subsequent [live Gemini check](DEPLOYMENT.md#live-gemini-verification) verified one workflow. Production optimization remains a separate decision.
