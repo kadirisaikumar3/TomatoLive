@@ -1,8 +1,15 @@
 # TomatoLive evaluation deployment
 
-Phase 7A prepares configuration only. Railway, public SSE and standalone production throughput remain unverified. Keep synthetic competition data in a dedicated environment. The actor endpoint issues credentials without authentication and the evaluator knows the test payment secret. Never use this environment for real customers or payments.
+Railway hosts the [public API](https://tomatolive-api-production.up.railway.app) and [Swagger UI](https://tomatolive-api-production.up.railway.app/docs). The dedicated dispatch worker and PostgreSQL service are private. Keep this environment limited to synthetic competition data. The actor endpoint issues credentials without authentication and the evaluator knows the test payment secret.
 
-## Railway dashboard sequence
+## Cloud verification
+
+Two separate single-order smoke checks exercised the public HTTPS API. They do not measure standalone production throughput or guarantee future uptime.
+
+- **Phase 7C.** Health, readiness, OpenAPI and actor creation returned 200. Order creation and its idempotent replay returned the same order with 201. The signed payment returned 200 and replay returned 409. Missing authentication returned 401 and another customer's order lookup returned 404. The restaurant accepted the order and marked it READY. The first poll saw the worker's offer 260 ms after the READY response, including network time. The rider accepted and picked up the order. Authenticated SSE showed movement, measured ETA changing from 205 to 170 seconds, then a DELIVERED terminal frame with location and ETA cleared.
+- **Phase 7D.** With `SUPPORT_PROVIDER=disabled`, customer questions returned 200 with `source=fallback` and `fallback_reason=disabled`. Answers matched PICKED_UP, an assigned rider with a fresh location, and a measured ETA of 170 seconds verified independently and repeated unchanged. The short delivery stage correctly returned `no_confirmed_delay`. Cross-customer support access returned 404. The order was delivered. Positive delay classification was not exercised in the cloud. No Gemini request was made during either check. Live tool calling remains unverified.
+
+## Railway dashboard sequence for a new environment
 
 1. Before provisioning, confirm the availability and funding plan below. Use one isolated project and environment. Create the persistent [PostgreSQL service](https://docs.railway.com/databases/postgresql) first. Name it exactly `tomatolive-db`. Verify the volume is mounted at the template's data path, the database is healthy, private DNS is `tomatolive-db.railway.internal` and the internal port is 5432. Keep public networking and TCP proxy off. Configure scheduled backups where available and keep an encrypted export outside the provider. Verify restoration on a disposable database before relying on the backup.
 2. Add an empty service named `tomatolive-api`. Before deploying, set its [custom config file](https://docs.railway.com/config-as-code) to `/railway.api.toml`, use repository root as build context, and enter the variables below. Connect the reviewed TomatoLive GitHub revision. Keep automatic deploys off while sequencing releases. Leave Start Command empty to use the Dockerfile. Verify the resolved API pre-deploy command and health path before approving the deployment. Keep public networking off until both services are ready.
@@ -46,6 +53,8 @@ Monitor API `/health`, database-backed `/ready`, worker progress, database stora
 Test authenticated `GET /api/orders/{id}/track` through the public HTTPS URL. Require an initial snapshot, incremental location and ETA changes, heartbeat during idle periods, terminal delivery and reconnection. Forward the Authorization header on reconnect. Each connection gets a fresh snapshot and ignores Last-Event-ID. Disable intermediary response buffering, caching and compression for SSE. Keep the existing 15-second heartbeat and 300-second stream rotation. Railway's [HTTP limits](https://docs.railway.com/networking/public-networking/specs-and-limits) allow up to 15 minutes with continued transfers. Reconnect on stream closure and verify external delivery timing.
 
 ## Availability through January 31, 2027
+
+**Continuity remains an open submission risk.** Verify the actual credit balance, expiration date and projected spend in the dashboard. Assign an operator to monitor the submitted URL, worker heartbeat, backups and usage through January 31. Agree on funded coverage or a tested fallback before the earliest projected interruption. Preserve the public URL and avoid unnecessary redeployments during evaluation.
 
 The [trial and Free plan](https://docs.railway.com/pricing/free-plan) cannot guarantee this window. The trial grant is $5 once and expires after 30 days. A December 25 start reaches that limit around January 24, sooner if credits run out. Check the actual account start and remaining balance. Free currently includes $5 monthly with idle sleep and stops services when exhausted. Queue polling can keep compute active. Railway warns that trial volumes can be deleted 30 days after credit expiry. Do not rely on that retention period.
 

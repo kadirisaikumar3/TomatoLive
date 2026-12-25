@@ -8,10 +8,27 @@ The conservative submission target is December 26, 2026 at 11:59 PM IST. This is
 | Dec 24 | Phase 2B published with identity, evaluation actors, core schema, configuration and isolated migration tests. |
 | Dec 24-25 | Phase 2C, Phase 3 and Phase 4 published. Phase 4 images synchronized locally. |
 | Dec 25 | Phase 5 published at `f974d2f`. Local migration and image synchronization verified. Live Gemini deferred. |
-| Dec 26 | Target early submission. After publication approval, prioritize deployment, external verification and the walkthrough. |
+| Dec 26 | Target early submission. Review the deployed API evidence, remaining gaps, hosting coverage and walkthrough. |
 | Dec 27 | Contingency before the stated 11:59 PM IST submission deadline. |
 
-Prioritize mandatory scoring categories. Only consider rate limiting, surge-aware assignment or batching after core acceptance. Keep the live application accessible through January 31, 2027 once deployed. Check funding, backups, monitoring and recovery. No hosting changes have been made.
+Prioritize mandatory scoring categories. No bonus features are claimed. The deployed application must remain accessible through January 31, 2027.
+
+## Submission checklist
+
+- [x] Public [GitHub repository](https://github.com/kadirisaikumar3/TomatoLive), [API](https://tomatolive-api-production.up.railway.app) and [Swagger UI](https://tomatolive-api-production.up.railway.app/docs). Phase 7A was published at `929fbc4`.
+- [x] M1, M2 and M6 implemented. JWT roles, validation, consistent errors, lifecycle rules, idempotency and payment verification have automated coverage. [Cloud checks](DEPLOYMENT.md#cloud-verification) exercised the paid order path, replay protection and ownership rejection.
+- [x] M3–M5 implemented. PostgreSQL stores current locations and dispatch jobs. A separate worker manages offers and capacity. Customer SSE showed moving locations and changing ETA. G1 race tests and the G2 simulator are included.
+- [ ] Disclose the [benchmark limitations](README.md#local-benchmark-results). The 300-order run missed the deadline and failed to drain. Five-second location cadence and tracking latency targets were missed at scale. Standalone production throughput remains unverified.
+- [ ] M7 remains partial. Deployed deterministic support and delay facts are verified. Gemini is disabled and live tool calling remains unverified. Do not claim live AI answers.
+- [ ] Compare the official unlock time with GitHub creation on December 23, 2026 at 21:51 IST. The repository must have been created after unlock.
+- [ ] Confirm [hosting continuity](DEPLOYMENT.md#availability-through-january-31-2027), including credits, worker supervision and backups.
+- [ ] Publish reviewed documentation, check the public links and submit before the portal deadline. Prepare to explain slot locking, late acceptance and location write costs.
+
+## Three-line submission description
+
+TomatoLive is a FastAPI and PostgreSQL backend for paid orders, rider dispatch and live customer tracking.<br>
+A dedicated worker offers orders to nearby riders and reserves capacity while customers receive SSE updates and measured ETAs.<br>
+Order support uses verified backend facts with deterministic fallback. Gemini is disabled and live tool calling remains unverified.
 
 ## Phase 3 evidence
 
@@ -64,4 +81,4 @@ Quota finalization passed 47 focused checks in 25.86 seconds. The full suite rec
 - 6E delivered 200/200 in 133.22 seconds with zero audited correctness violations. Offer expiry, offline recovery, SSE and dynamic ETA were observed. Missed ticks reached 27.9% and tracking p95 was 6.86 seconds.
 - 6F regression passed all 225 tests in 190.58 seconds. The regression suite uses small fixtures. The Phase 6D deadline failure remains open.
 - All planned local workloads are complete. Standalone production throughput and live Gemini function calling remain unverified. See [local benchmark results](README.md#local-benchmark-results).
-- Keep live Gemini, deployment and any production optimizations behind separate decisions.
+- Deployment and single-order cloud checks followed in Phase 7. Live Gemini activation and production optimization remain separate decisions.

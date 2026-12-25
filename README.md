@@ -1,10 +1,23 @@
 # TomatoLive
 
-India AI Open Round 2 backend. FastAPI handles orders, payments, dispatch, tracking, rider locations and customer support. Phase 6 adds an isolated HTTP simulator. See [local benchmark results](#local-benchmark-results) for measured limits.
+India AI Open Round 2 backend for order dispatch and live delivery tracking.
 
-READY creates a durable job. A separate process handles selection and expiry. Support works with a clearly marked local fallback by default. Gemini tool calling requires separate configuration. Deployment remains pending.
+[Public API](https://tomatolive-api-production.up.railway.app) · [Swagger UI](https://tomatolive-api-production.up.railway.app/docs) · [OpenAPI JSON](https://tomatolive-api-production.up.railway.app/openapi.json) · [Architecture](ARCHITECTURE.md)
 
-See [Deployment](DEPLOYMENT.md) for private database references, API-only migrations, worker health, SSE verification, hosting costs and the January availability plan.
+FastAPI serves HTTPS and SSE. PostgreSQL stores orders, payments, rider locations and the dispatch queue. A dedicated private worker selects riders outside HTTP requests. SQLAlchemy manages transactions and Alembic manages schema revisions.
+
+## Evaluator quick start
+
+1. Use synthetic data only. On the public evaluation deployment, call `POST /api/eval/actors` without authentication using the example below. Use each returned actor's JWT for its own actions.
+2. Create a customer order with a unique `Idempotency-Key` and a delivery location. Sign the [payment webhook](#payment-provider) with the organizer's test secret. The restaurant can then set ACCEPTED and READY.
+3. Send rider pings every five seconds, poll offers and accept the matching offer. Subscribe to the order's SSE stream as its customer. Move the rider between pings to obtain a measured ETA. The assigned rider sets PICKED_UP and DELIVERED.
+4. Ask about the order as its customer through `POST /api/support/ask`. **Gemini is disabled.** The deployed API returns verified deterministic answers from order facts. Live Gemini tool calling remains unverified.
+
+```json
+{"riders":1,"restaurants":1,"customers":1,"near":{"lat":12.9716,"lng":77.5946},"rider_capacity":2}
+```
+
+The [Railway smoke checks](DEPLOYMENT.md#cloud-verification) exercised individual orders. The [local throughput run](#local-benchmark-results) missed its deadline and the simulator missed five-second pings. Standalone production throughput remains unverified.
 
 ## Windows PowerShell
 
@@ -70,10 +83,11 @@ Register future models in app/models.py, generate revisions with `.\.venv\Script
 
 ## Evaluation actors and authentication
 
-`POST /api/eval/actors` returns 404 by default. After migrating, use the following PowerShell session settings for a temporary local evaluation run before starting the API. They generate a signing key without displaying it. For a persistent deployment supply a stable independent key through private environment settings. Replacing the key invalidates earlier tokens.
+`POST /api/eval/actors` returns 404 by default locally. After migrating, use the following PowerShell session settings for a temporary local evaluation run before starting the API. They generate separate JWT and mock payment keys without displaying them. For a persistent deployment supply stable independent keys through private environment settings. Replacing the JWT key invalidates earlier tokens.
 
 ```powershell
 $env:JWT_SECRET_KEY = .\.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"
+$env:PAYMENT_WEBHOOK_SECRET = .\.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"
 $env:ENABLE_EVAL_ENDPOINTS = "true"
 ```
 
@@ -81,11 +95,11 @@ Restart the host API or recreate only the API with the new environment. Use Swag
 
 Local choices include counts of 0-500 per group, capacity of 1-10, coordinates within 0.002 degrees per axis, and an initial location timestamp for each rider. Enable only with synthetic data in a controlled evaluation environment. A per-request limit does not prevent repeated calls.
 
-JWTs use HS256, a separate random signing key of at least 32 bytes, `JWT_ISSUER`, `JWT_AUDIENCE` and `JWT_ACCESS_TTL_SECONDS` (60-86400, default 86400). The signing key may be absent when evaluation is off. Token operations then fail closed. Authorization resolves current role and active status from PostgreSQL. There is no public account or admin registration. Trusted operators can run `.\.venv\Scripts\python -m app.modules.auth.admin` once per intended admin after migration. It creates an identity and prints its UUID only. No admin HTTP functions or public token issuance exist.
+JWTs use HS256, a separate random signing key of at least 32 bytes, `JWT_ISSUER`, `JWT_AUDIENCE` and `JWT_ACCESS_TTL_SECONDS` (60-86400, default 86400). The signing key may be absent when evaluation is off. Token operations then fail closed. Authorization resolves current role and active status from PostgreSQL. The evaluation hook issues tokens for synthetic customers, restaurants and riders only. Trusted operators can run `.\.venv\Scripts\python -m app.modules.auth.admin` once per intended admin after migration. It creates an identity and prints its UUID only. There is no public admin registration or token endpoint.
 
 Errors have an `error` object containing `code`, `message`, `details` and `request_id`. The response header `X-Request-ID` carries the same ID. Readiness errors now follow this envelope.
 
-## Phase 2C API
+## Orders and rider locations
 
 Use `Authorization: Bearer <token>` on order and rider routes. Use the relevant evaluation actor's actual UUID in place of each example UUID. Order creation requires one `Idempotency-Key` header containing 1–255 visible ASCII characters without spaces.
 
@@ -122,7 +136,9 @@ Set `PAYMENT_WEBHOOK_SECRET` privately in the API environment. Use the exact org
 
 Send `X-Signature: t=<unix seconds>,v1=<hex digest>`. Compute HMAC-SHA256 with the secret over the ASCII timestamp, a literal period and the exact body bytes. Preserve whitespace and line endings. The 300-second tolerance and 16 KiB limit are local choices. Success returns 200 with `{"received":true}`. The restaurant must still accept the order. Invalid signatures return 403. Replays, conflicting event IDs, mismatched amounts and invalid states return 409. Use a fresh event ID after a signed, well-formed payment for an existing order is rejected.
 
-## Phase 3 dispatch
+## Dispatch and rider offers
+
+The READY transaction inserts one durable job per order. Workers claim due jobs with `FOR UPDATE SKIP LOCKED` and rank fresh, eligible riders by distance to pickup. Pending offers reserve slots. Row locks and unique constraints protect each order and slot during acceptance. Delivery or cancellation releases capacity. Overflow stays queued.
 
 Run a matching API and worker against the same dedicated TomatoLive database at the matching schema revision. Phase 5 quota accounting requires `0002_support_provider_attempts`. Compose uses one `tomatolive-worker` running the API image with `python -m app.modules.dispatch.worker`. Starting a worker processes real queued jobs. Use isolated test schemas for verification.
 
@@ -157,9 +173,9 @@ See [dispatch internals](ARCHITECTURE.md#dispatch-and-recovery) for ranking, con
 
 The isolated integration suite covers the evaluation workflow, dispatch races and worker health. The Phase 3 synchronization run passed 121 tests in 31.57 seconds. See [test evidence](ROADMAP.md#phase-3-evidence) for the bounded smoke measurement.
 
-## Phase 4 customer tracking
+## Customer tracking and ETA
 
-Use `GET /api/orders/{id}/track` with a customer bearer JWT and the order UUID. The local source includes this route. Existing Phase 3 containers require a separately approved image update. With the updated application running, use PowerShell variables holding your own order ID and token.
+Use `GET /api/orders/{id}/track` with the owning customer's bearer JWT and order UUID. The local example uses PowerShell variables holding your own order ID and token.
 
 ```powershell
 curl.exe -N -H "Accept: text/event-stream" -H "Authorization: Bearer $token" "http://127.0.0.1:8000/api/orders/$orderId/track"
@@ -250,7 +266,7 @@ An illustrative HTTP 200 fallback for an order ready for six minutes with a reco
 }
 ```
 
-For “What is my order status?” a successful Gemini selection of the status tool for this order yields “Your order is ready for pickup.” The response has `source=gemini_tools` and a null `fallback_reason`. Gemini chooses tools and orders verified explanations. The server supplies the wording and current facts. No free-form model text is displayed.
+In mocked provider tests, successful tool selection returns `source=gemini_tools` and a null `fallback_reason`. The server supplies the wording and current facts. No free-form model text is displayed. The public deployment uses `source=fallback`.
 
 All successes use `Cache-Control: no-store`. Location is `fresh`, `stale`, `unavailable` or `not_applicable`. A missing ETA uses the tracking reasons documented above. The delay object describes the current stage only. Classification is `preparation`, `assignment`, `pickup`, `delivery`, `no_confirmed_delay` or `insufficient_evidence`. These are operational review indicators, not promises about delivery or refunds.
 

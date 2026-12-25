@@ -150,3 +150,11 @@ Codex ran the approved isolated workloads and compared the saved reports. After 
 The 120-second throughput run failed deadline and drainage checks. The audit counted 145/300 deliveries, the client acknowledged 144 and 34 jobs remained. G2 delivered 200/200 in 133.22 seconds with zero audited correctness violations. The ignored offer expired, the silent rider recovered after going offline and eight SSE streams ended with delivery. The streams recorded 23 location changes and 15 ETA changes. Both runs missed scheduled five-second pings and G2 tracking p95 reached 6.86 seconds.
 
 For Phase 6F, Codex reviewed the saved evidence, updated documentation and ran the full isolated regression suite once. All 225 collected tests passed in 190.58 seconds with no failures or skips. No benchmark was repeated. Standalone production throughput and live Gemini function calling remain unverified.
+
+## Phase 7 deployment and Phase 8A submission review
+
+Codex prepared the Docker port and heartbeat settings, private PostgreSQL validation, Railway service configurations and deployment guide. All 116 selected tests passed in 15.62 seconds, including 15 new deployment checks. Phase 7A was published at `929fbc4`. The user deployed the services on Railway and confirmed that Gemini was disabled.
+
+Codex ran two bounded [cloud checks](DEPLOYMENT.md#cloud-verification) with synthetic data. Phase 7C exercised payment replay protection, background dispatch, authenticated tracking, changing ETA and delivery. Phase 7D verified grounded fallback answers, repeatable ETA, a no-delay classification and rejection of another customer. Both orders reached delivery. Neither check called Gemini or established production throughput.
+
+For Phase 8A, Codex compared the official brief with the implementation and saved evidence, verified public GitHub metadata and prepared the submission checklist and description. The review retained the failed throughput result, cadence and latency limitations, unverified live tool calling and the January hosting risk. No workloads or provider requests were repeated.
