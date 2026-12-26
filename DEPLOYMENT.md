@@ -64,7 +64,20 @@ Test authenticated `GET /api/orders/{id}/track` through the public HTTPS URL. Re
 
 **Continuity remains an open submission risk.** Verify the actual credit balance, expiration date and projected spend in the dashboard. Assign an operator to monitor the submitted URL, worker heartbeat, backups and usage through January 31. Agree on funded coverage or a tested fallback before the earliest projected interruption. Preserve the public URL and avoid unnecessary redeployments during evaluation.
 
-The [trial and Free plan](https://docs.railway.com/pricing/free-plan) cannot guarantee this window. The trial grant is $5 once and expires after 30 days. A December 25 start reaches that limit around January 24, sooner if credits run out. Check the actual account start and remaining balance. Free currently includes $5 monthly with idle sleep and stops services when exhausted. Queue polling can keep compute active. Railway warns that trial volumes can be deleted 30 days after credit expiry. Do not rely on that retention period.
+### Railway trial-to-Free runbook (December 26, 2026)
+
+Hosting is required through **January 31, 2027**. On December 26, 2026, Railway's automated support assistant said that changing plans preserves the existing service domain, but deployments stop at trial expiry until the operator manually activates Free. Plan for downtime. This transition has not been tested on TomatoLive.
+
+1. **Before expiry**, check the Railway dashboard daily for remaining trial credits, recent daily spend and the exact expiry time. Plan around the earlier of projected credit exhaustion and expiry. Record the existing project, environment, API domain and PostgreSQL volume attachment. Confirm a recent restorable backup is available. Check the volume retention deadline and act promptly to avoid data loss after expiry.
+2. **After trial expiry**, manually select **Downgrade to Free** in the existing workspace's billing settings. Confirm the active plan and available credits. If the option is missing or the dashboard requires a purchase, stop and contact Railway support.
+3. **Recover in place.** Do not delete or recreate any service, detach or replace the persistent volume, or regenerate the public domain. Resume only stopped services using the existing deployments. Start with `tomatolive-db`. Confirm the original volume is mounted, PostgreSQL is healthy and expected data is present. Stop and investigate any mismatch before allowing writes.
+4. **Check the API** on the existing `tomatolive-api` service. Resume it if needed. At the [submitted URL](https://tomatolive-api-production.up.railway.app), require HTTP 200 from both `GET /health` and `GET /ready`. Readiness verifies API connectivity to PostgreSQL. Investigate failures before resuming dispatch.
+5. **Test the worker on Free.** Resume `tomatolive-worker` if needed. With no new orders for more than five minutes, verify that one worker stays active, its heartbeat advances and PostgreSQL polling continues without errors. Then repeat the [Phase 7C smoke check](#cloud-verification) with synthetic data and an available rider. Verify a READY order receives a worker-generated offer, then accept it and complete delivery.
+6. **Continue daily monitoring** through January 31. Check the [Free plan](https://docs.railway.com/pricing/free-plan) monthly allowance, remaining balance and reset date in the dashboard. Services may stop if monthly credits run out before reset. Escalate a projected shortfall while there is still time to arrange approved coverage.
+
+**App Sleeping.** Railway's automated support assistant said inactivity is measured by outbound traffic, including PostgreSQL queries and private-network requests. A service becomes eligible for sleep after at least five minutes without outbound traffic. According to the assistant, regular PostgreSQL polling should keep the worker active. This remains independently unverified on Free. Run step 5 after transition and budget for continued usage even when no orders arrive.
+
+### Cost estimates and fallback hosting
 
 Illustrative aggregate usage for all three services, based on [published rates](https://docs.railway.com/pricing), in USD per 30 days. These are planning assumptions, not measurements.
 

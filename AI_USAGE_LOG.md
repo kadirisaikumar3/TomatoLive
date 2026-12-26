@@ -162,3 +162,11 @@ For Phase 8A, Codex compared the official brief with the implementation and save
 ## Final live Gemini verification
 
 Codex sent one synthetic rider assignment question to the public support endpoint. The [verified exchange](DEPLOYMENT.md#live-gemini-verification) used two provider requests and executed `get_rider`. HTTP 200 arrived in 1,362 ms with `source=gemini_tools` and `fallback_reason=null`. The answer matched the placed order with no assigned rider. Codex cancelled the unpaid order. This single workflow does not establish broader provider reliability. The subsequent documentation review used the recorded result without additional provider calls.
+
+## December 26, 2026 — Railway hosting continuity
+
+Codex added a [trial-to-Free runbook](DEPLOYMENT.md#railway-trial-to-free-runbook-december-26-2026) based on Railway's automated support guidance. It covers credit monitoring, manual downgrade, recovery of the existing services with the same URL and database volume, and API, database and dispatch checks. It records downtime and credit exhaustion risks through January 31, 2027.
+
+Using the user's summary of Railway's automated support response, Codex documented domain preservation, the deployment pause at trial expiry and how private PostgreSQL polling affects App Sleeping. The runbook includes a post-transition worker test because behavior on Free remains unverified.
+
+Codex reviewed the documentation diff and ran `git diff --check`. No Railway settings changed, no deployment was triggered and no live transition or smoke check was performed.
